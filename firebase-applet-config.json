@@ -1,0 +1,10 @@
+{
+  "projectId": "flowsell-claude",
+  "appId": "1:107373302696:web:431b588fa4ed0ab46b839d",
+  "apiKey": "AIzaSyAoKz_WiFom4WaUSfzcRZylJi0-h6wxTQo",
+  "authDomain": "flowsell-claude.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-d5800a5d-583e-4699-9e6d-3d52a7a95d1c",
+  "storageBucket": "flowsell-claude.firebasestorage.app",
+  "messagingSenderId": "107373302696",
+  "measurementId": ""
+}

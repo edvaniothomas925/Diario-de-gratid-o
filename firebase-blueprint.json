@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil do usuário no sistema",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "ID único do usuário" },
+        "displayName": { "type": "string", "description": "Nome de exibição" },
+        "streak": { "type": "number", "description": "Dias seguidos de gratidão" },
+        "points": { "type": "number", "description": "Pontos acumulados pelo usuário" },
+        "lastEntryDate": { "type": "string", "format": "date", "description": "Data da última entrada (YYYY-MM-DD)" },
+        "role": { "type": "string", "enum": ["user", "admin"], "description": "Função do usuário" }
+      },
+      "required": ["uid", "displayName", "role"]
+    },
+    "Entry": {
+      "title": "Entry",
+      "description": "Uma anotação de gratidão",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "ID do autor" },
+        "content": { "type": "string", "description": "Conteúdo da anotação" },
+        "date": { "type": "string", "format": "date-time", "description": "Data formatada" },
+        "timestamp": { "type": "number", "description": "Timestamp numérico para ordenação" }
+      },
+      "required": ["uid", "content", "timestamp"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Um artigo ou post do blog",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Título do artigo" },
+        "excerpt": { "type": "string", "description": "Resumo do artigo" },
+        "content": { "type": "string", "description": "Conteúdo completo em Markdown" },
+        "category": { "type": "string", "description": "Categoria (Ciência, Guia, etc.)" },
+        "date": { "type": "string", "description": "Data de publicação formatada" },
+        "timestamp": { "type": "number", "description": "Timestamp para ordenação" },
+        "imageUrl": { "type": "string", "description": "URL da imagem de capa" }
+      },
+      "required": ["title", "excerpt", "content", "category", "timestamp"]
+    },
+    "Mission": {
+      "title": "Mission",
+      "description": "Uma missão diária para o usuário",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Título da missão" },
+        "description": { "type": "string", "description": "Descrição detalhada" },
+        "points": { "type": "number", "description": "Pontos ganhos" },
+        "category": { "type": "string", "description": "Categoria da missão" },
+        "active": { "type": "boolean", "description": "Se a missão está ativa" }
+      },
+      "required": ["title", "description", "points", "category", "active"]
+    },
+    "PracticalExercise": {
+      "title": "PracticalExercise",
+      "description": "Um exercício prático guiado",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Título do exercício" },
+        "description": { "type": "string", "description": "Descrição detalhada" },
+        "time": { "type": "string", "description": "Tempo estimado" },
+        "difficulty": { "type": "string", "description": "Nível de dificuldade" },
+        "active": { "type": "boolean", "description": "Se o exercício está ativo" }
+      },
+      "required": ["title", "description", "time", "difficulty", "active"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comentário em um artigo do blog",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "ID do autor do comentário" },
+        "userName": { "type": "string", "description": "Nome do autor do comentário" },
+        "content": { "type": "string", "description": "Canteúdo do comentário" },
+        "timestamp": { "type": "number", "description": "Data e hora do comentário" }
+      },
+      "required": ["userId", "userName", "content", "timestamp"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Mensagem enviada via formulário de contato",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Nome do remetente" },
+        "email": { "type": "string", "format": "email", "description": "E-mail do remetente" },
+        "message": { "type": "string", "description": "Conteúdo da mensagem" },
+        "timestamp": { "type": "number", "description": "Data e hora do envio" },
+        "read": { "type": "boolean", "description": "Se a mensagem já foi lida pelo admin" }
+      },
+      "required": ["name", "email", "message", "timestamp", "read"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Dados do perfil do usuário"
+    },
+    "/users/{userId}/entries/{entryId}": {
+      "schema": "Entry",
+      "description": "Entradas do diário do usuário"
+    },
+    "/users/{userId}/completions/{missionId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "missionId": { "type": "string" },
+          "timestamp": { "type": "number" }
+        },
+        "required": ["missionId", "timestamp"]
+      },
+      "description": "Registro de missões concluídas pelo usuário"
+    },
+    "/posts/{postId}": {
+      "schema": "Post",
+      "description": "Artigos do blog"
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": "PostComment",
+      "description": "Comentários vinculados a um artigo"
+    },
+    "/missions/{missionId}": {
+      "schema": "Mission",
+      "description": "Missões diárias"
+    },
+    "/practical_exercises/{exerciseId}": {
+      "schema": "PracticalExercise",
+      "description": "Exercícios práticos guiados"
+    },
+    "/contacts/{messageId}": {
+      "schema": "ContactMessage",
+      "description": "Mensagens de contato recebidas"
+    }
+  }
+}
