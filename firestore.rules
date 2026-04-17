@@ -2,114 +2,155 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
+    // Global Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
     // ===============================================================
-    // Assumed Data Model
-    // ===============================================================
-    //
-    // Collection: /users/{userId}
-    // Fields:
-    //   - uid: string (required)
-    //   - displayName: string (required)
-    //   - streak: number
-    //   - lastEntryDate: string (YYYY-MM-DD)
-    //   - role: string (user/admin)
-    //
-    // Collection: /users/{userId}/entries/{entryId}
-    // Fields:
-    //   - uid: string (required)
-    //   - content: string (required)
-    //   - date: string (ISO 8601)
-    //   - timestamp: number
-    //
+    // HELPERS
     // ===============================================================
 
-    // Helper Functions
-    function isAuthenticated() {
+    function isSignedIn() {
       return request.auth != null;
     }
 
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
+    // Identity check with special case for the initial admin
     function isAdmin() {
-      return isAuthenticated() && 
-        (
-          (request.auth.token.email == "edvaniothomas925@gmail.com" && request.auth.token.email_verified == true) ||
-          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
-        );
+      return isSignedIn() && (
+        // Hardcoded admin email override for bootstrap/owner
+        (request.auth.token.email == "edvaniothomas925@gmail.com") ||
+        // Persistent database role check
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
     }
 
-    // Domain Validators
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // ===============================================================
+    // VALIDATORS
+    // ===============================================================
+
     function isValidUser(data) {
       return data.uid == request.auth.uid &&
-             data.displayName is string && data.displayName.size() > 0 && data.displayName.size() < 100 &&
+             data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 100 &&
+             (data.streak is number || !('streak' in data)) &&
              (data.points is number || !('points' in data)) &&
-             data.role in ['user', 'admin'];
+             (data.avatarUrl is string || !('avatarUrl' in data)) &&
+             (data.role in ['user', 'admin']);
     }
 
     function isValidEntry(data) {
       return data.uid == request.auth.uid &&
-             data.content is string && data.content.size() > 0 && data.content.size() < 5000;
+             data.content is string && data.content.size() > 0 && data.content.size() <= 20000 &&
+             data.timestamp is number;
     }
 
-    // Rules
-    match /users/{userId} {
-      allow read: if isOwner(userId) || isAdmin();
-      allow create: if isOwner(userId) && isValidUser(request.resource.data) && request.resource.data.role == 'user';
-      allow update: if (isOwner(userId) && request.resource.data.role == resource.data.role) || isAdmin();
-
-      match /entries/{entryId} {
-        allow read: if isOwner(userId) || isAdmin();
-        allow create: if isOwner(userId) && isValidEntry(request.resource.data);
-        allow update: if isOwner(userId) && isValidEntry(request.resource.data);
-        allow delete: if isOwner(userId) || isAdmin();
-      }
-
-      match /completions/{missionId} {
-        allow read: if isOwner(userId) || isAdmin();
-        allow create: if isOwner(userId) && 
-                        request.resource.data.missionId == missionId &&
-                        request.resource.data.timestamp is number;
-      }
+    function isValidMission(data) {
+      return data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+             data.description is string && data.description.size() > 0 && data.description.size() <= 5000 &&
+             data.points is number &&
+             data.category is string &&
+             data.active is bool;
     }
 
+    function isValidPost(data) {
+      return data.title is string && data.title.size() > 0 && data.title.size() <= 500 &&
+             data.excerpt is string && data.excerpt.size() <= 2000 &&
+             data.content is string && data.content.size() > 0 &&
+             data.category is string &&
+             data.timestamp is number;
+    }
+
+    // ===============================================================
+    // MATCHES
+    // ===============================================================
+
+    // Public Collections
     match /posts/{postId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if true;
       allow write: if isAdmin();
 
       match /comments/{commentId} {
         allow read: if true;
-        allow create: if isAuthenticated() && 
-                      request.resource.data.userId == request.auth.uid &&
-                      request.resource.data.userName is string &&
-                      request.resource.data.content is string &&
-                      request.resource.data.content.size() > 0 &&
-                      request.resource.data.content.size() < 2000 &&
-                      request.resource.data.timestamp is number;
-        allow delete: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+        allow create: if isSignedIn() && 
+                      incoming().userId == request.auth.uid &&
+                      incoming().userName is string &&
+                      incoming().content is string &&
+                      incoming().content.size() > 0 &&
+                      incoming().content.size() <= 2000 &&
+                      incoming().timestamp is number;
+        allow delete: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       }
     }
 
     match /missions/{missionId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if true;
       allow write: if isAdmin();
     }
 
     match /practical_exercises/{exerciseId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if true;
       allow write: if isAdmin();
     }
 
-    match /contacts/{messageId} {
-      allow create: if true; // Permitir que qualquer pessoa envie uma mensagem
-      allow read, delete, update: if isAdmin();
+    // User Data
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      
+      // Prevent role escalation on self-creation
+      allow create: if isOwner(userId) && isValidUser(incoming()) && incoming().role == 'user';
+      
+      // Support points updates and role management (admin only)
+      allow update: if (isOwner(userId) && incoming().role == existing().role && isValidUser(incoming())) || isAdmin();
+
+      match /entries/{entryId} {
+        allow get: if isOwner(userId) || isAdmin();
+        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isOwner(userId) && isValidEntry(incoming()) && isValidId(entryId);
+        allow update: if isOwner(userId) && isValidEntry(incoming());
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /completions/{completionId} {
+        allow get: if isOwner(userId) || isAdmin();
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && 
+                        incoming().missionId is string &&
+                        incoming().timestamp is number;
+      }
     }
 
-    // Global Admin Access
-    match /{document=**} {
-      allow read, write: if isAdmin();
+    // Administrative
+    match /contacts/{messageId} {
+      allow create: if (incoming().name is string && incoming().email is string && incoming().message is string);
+      allow get: if isAdmin();
+      allow list: if isAdmin();
+      allow delete, update: if isAdmin();
+    }
+
+    // Test Connection
+    match /test/connection {
+       allow get: if true;
     }
   }
 }

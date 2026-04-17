@@ -1,16 +1,17 @@
-import React, { useState, useEffect, memo, useCallback, useMemo } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useSearchParams } from 'react-router-dom';
+import React, { useState, useEffect, memo, useCallback, useMemo, lazy, Suspense } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
 import { auth, db } from './firebase';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { GoogleGenAI, Type } from "@google/genai";
 import { onAuthStateChanged, signInAnonymously, updateProfile, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { doc, getDoc, setDoc, collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocFromServer, deleteDoc, limit } from 'firebase/firestore';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import DOMPurify from 'dompurify';
-import { Heart, Book, History, LogOut, User, Sparkles, Calendar, ChevronRight, Menu, X, Plus, Trash2, Eye, EyeOff, Mail, Lock, Share2, Facebook, Twitter, Linkedin, Link as LinkIcon, CheckCircle2, Bold, Italic, List, ListOrdered, AlertTriangle } from 'lucide-react';
+import { Heart, Book, History, LogOut, User, Sparkles, Calendar, ChevronRight, Menu, X, Plus, Trash2, Eye, EyeOff, Mail, Lock, Share2, Facebook, Twitter, Linkedin, Link as LinkIcon, CheckCircle2, Bold, Italic, List, ListOrdered, AlertTriangle, Sun, Moon, Camera, Upload, Bell, Info, CheckCircle, AlertCircle, Wifi, WifiOff, ExternalLink } from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from './lib/utils';
@@ -67,6 +68,7 @@ interface UserProfile {
   role: string;
   notificationsEnabled?: boolean;
   notificationTime?: string;
+  avatarUrl?: string;
 }
 
 interface Entry {
@@ -104,6 +106,148 @@ interface PracticalExercise {
   difficulty: string;
   active: boolean;
 }
+
+type ToastType = 'success' | 'error' | 'info' | 'warning';
+
+interface Toast {
+  id: string;
+  message: string;
+  type: ToastType;
+}
+
+const ToastContext = React.createContext<{
+  showToast: (message: string, type?: ToastType) => void;
+}>({
+  showToast: () => {},
+});
+
+const useToast = () => React.useContext(ToastContext);
+
+const useOnlineStatus = () => {
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  return isOnline;
+};
+
+const ConnectionStatus = () => {
+  const isOnline = useOnlineStatus();
+  
+  return (
+    <AnimatePresence>
+      {!isOnline && (
+        <motion.div
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: 'auto', opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          className="bg-amber-500 text-white text-[10px] font-bold py-1 px-4 text-center uppercase tracking-widest flex items-center justify-center gap-2"
+        >
+          <AlertTriangle className="w-3 h-3" /> Você está offline. As alterações serão salvas localmente.
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+const ToastContainer = ({ toasts, removeToast }: { toasts: Toast[], removeToast: (id: string) => void }) => {
+  return (
+    <div className="fixed top-6 right-6 z-[9999] flex flex-col gap-3 pointer-events-none">
+      <AnimatePresence mode="popLayout">
+        {toasts.map((toast) => (
+          <motion.div
+            key={toast.id}
+            layout
+            initial={{ opacity: 0, x: 50, scale: 0.9 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}
+            className="pointer-events-auto"
+          >
+            <div className={cn(
+              "min-w-[300px] p-4 rounded-2xl shadow-2xl flex items-center gap-4 border backdrop-blur-xl transition-all duration-300",
+              toast.type === 'success' && "bg-white/90 dark:bg-slate-900/90 border-green-500/20 text-slate-800 dark:text-white",
+              toast.type === 'error' && "bg-white/90 dark:bg-slate-900/90 border-red-500/20 text-slate-800 dark:text-white",
+              toast.type === 'info' && "bg-white/90 dark:bg-slate-900/90 border-primary/20 text-slate-800 dark:text-white",
+              toast.type === 'warning' && "bg-white/90 dark:bg-slate-900/90 border-amber-500/20 text-slate-800 dark:text-white"
+            )}>
+              <div className={cn(
+                "w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-inner",
+                toast.type === 'success' && "bg-green-500/10 text-green-500",
+                toast.type === 'error' && "bg-red-500/10 text-red-500",
+                toast.type === 'info' && "bg-primary/10 text-primary",
+                toast.type === 'warning' && "bg-amber-500/10 text-amber-500"
+              )}>
+                {toast.type === 'success' && <CheckCircle className="w-5 h-5" />}
+                {toast.type === 'error' && <AlertCircle className="w-5 h-5" />}
+                {toast.type === 'info' && <Info className="w-5 h-5" />}
+                {toast.type === 'warning' && <AlertTriangle className="w-5 h-5" />}
+              </div>
+              
+              <div className="flex-1 text-sm font-semibold pr-4">
+                {toast.message}
+              </div>
+
+              <button 
+                onClick={() => removeToast(toast.id)}
+                className="text-text-muted hover:text-text transition-colors p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {/* Progress bar for auto-dismiss */}
+            <motion.div 
+               initial={{ scaleX: 1 }}
+               animate={{ scaleX: 0 }}
+               transition={{ duration: 5, ease: "linear" }}
+               className={cn(
+                 "h-1 origin-left rounded-b-2xl mt-[-4px] relative z-10 mx-4",
+                 toast.type === 'success' && "bg-green-500",
+                 toast.type === 'error' && "bg-red-500",
+                 toast.type === 'info' && "bg-primary",
+                 toast.type === 'warning' && "bg-amber-500"
+               )}
+            />
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+const ToastProvider = ({ children }: { children: React.ReactNode }) => {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const showToast = useCallback((message: string, type: ToastType = 'info') => {
+    const id = Math.random().toString(36).substring(2, 9);
+    setToasts((prev) => [...prev, { id, message, type }]);
+    
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 5000);
+  }, []);
+
+  const removeToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  return (
+    <ToastContext.Provider value={{ showToast }}>
+      {children}
+      <ToastContainer toasts={toasts} removeToast={removeToast} />
+    </ToastContext.Provider>
+  );
+};
 
 interface PostComment {
   id: string;
@@ -183,7 +327,12 @@ const SanitizedHTML = memo(({ html, className }: { html: string; className?: str
 const ScrollToTop = () => {
   const { pathname } = useLocation();
   useEffect(() => {
-    window.scrollTo(0, 0);
+    try {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTo(0, 0);
+    } catch (e) {
+      window.scrollTo(0, 0);
+    }
   }, [pathname]);
   return null;
 };
@@ -206,7 +355,7 @@ const Button = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HT
 );
 
 const Card = ({ children, className, ...props }: { children: React.ReactNode; className?: string; [key: string]: any }) => (
-  <div className={cn('bg-card rounded-[20px] shadow-card border border-slate-800 p-6', className)} {...props}>
+  <div className={cn('bg-card rounded-[20px] shadow-card border border-border-theme p-6', className)} {...props}>
     {children}
   </div>
 );
@@ -231,7 +380,7 @@ const ConfirmationModal = ({
       <motion.div
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="w-full max-w-sm bg-slate-900 border-2 border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6"
+        className="w-full max-w-sm bg-card border-2 border-border-theme rounded-3xl p-8 shadow-2xl space-y-6"
       >
         <div className="text-center space-y-2">
           <div className="w-16 h-16 bg-accent/10 text-accent rounded-full flex items-center justify-center mx-auto mb-4">
@@ -267,7 +416,7 @@ const ShareButtons = ({ title, url }: { title: string; url: string }) => {
   };
 
   return (
-    <div className="flex items-center gap-2 pt-2" onClick={(e) => e.preventDefault()}>
+    <div className="flex items-center gap-2 pt-2" onClick={(e) => e.stopPropagation()}>
       <a href={shareData.whatsapp} target="_blank" rel="noopener noreferrer" className="p-2 bg-green-500/10 text-green-500 rounded-full hover:bg-green-500 hover:text-white transition-all">
         <Share2 className="w-4 h-4" />
       </a>
@@ -529,7 +678,7 @@ const ShareEntryModal = ({ entry, onClose }: { entry: Entry; onClose: () => void
   );
 };
 
-const HistoryPage = ({ user }: { user: UserProfile }) => {
+const _HistoryPage = ({ user }: { user: UserProfile }) => {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -600,7 +749,7 @@ const HistoryPage = ({ user }: { user: UserProfile }) => {
                       <Calendar className="w-3 h-3" />
                       {format(new Date(entry.timestamp), "dd 'de' MMMM 'de' yyyy", { locale: ptBR })}
                     </div>
-                    <div className="text-text text-xl leading-relaxed prose prose-invert max-w-none">
+                    <div className="text-text text-xl leading-relaxed prose dark:prose-invert max-w-none">
                       <SanitizedHTML html={entry.content} />
                     </div>
                   </div>
@@ -632,7 +781,8 @@ const HistoryPage = ({ user }: { user: UserProfile }) => {
   );
 };
 
-const ExercisesPage = ({ user }: { user: UserProfile | null }) => {
+const _ExercisesPage = ({ user }: { user: UserProfile | null }) => {
+  const { showToast } = useToast();
   const [missions, setMissions] = useState<Mission[]>([]);
   const [practicalExercises, setPracticalExercises] = useState<PracticalExercise[]>([]);
   const [completedMissions, setCompletedMissions] = useState<string[]>([]);
@@ -671,7 +821,7 @@ const ExercisesPage = ({ user }: { user: UserProfile | null }) => {
   const handleCompleteMission = async (mission: Mission) => {
     if (!user) return;
     if (completedMissions.includes(mission.id)) {
-      alert('Você já concluiu esta missão!');
+      showToast('Você já concluiu esta missão!', 'warning');
       return;
     }
 
@@ -688,7 +838,7 @@ const ExercisesPage = ({ user }: { user: UserProfile | null }) => {
       const newPoints = (user.points || 0) + mission.points;
       await setDoc(doc(db, 'users', user.uid), { ...user, points: newPoints }, { merge: true });
       
-      alert(`Parabéns! Você ganhou ${mission.points} pontos!`);
+      showToast(`Parabéns! Você ganhou ${mission.points} pontos!`, 'success');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/completions/${mission.id}`);
     } finally {
@@ -699,7 +849,7 @@ const ExercisesPage = ({ user }: { user: UserProfile | null }) => {
   const handleCompleteExercise = async (exercise: PracticalExercise) => {
     if (!user) return;
     if (completedMissions.includes(exercise.id)) {
-      alert('Você já concluiu este exercício!');
+      showToast('Você já concluiu este exercício!', 'warning');
       return;
     }
 
@@ -717,7 +867,7 @@ const ExercisesPage = ({ user }: { user: UserProfile | null }) => {
       const newPoints = (user.points || 0) + pointsAwarded;
       await setDoc(doc(db, 'users', user.uid), { ...user, points: newPoints }, { merge: true });
       
-      alert(`Excelente! Você concluiu o exercício e ganhou ${pointsAwarded} pontos!`);
+      showToast(`Excelente! Você concluiu o exercício e ganhou ${pointsAwarded} pontos!`, 'success');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/completions/${exercise.id}`);
     } finally {
@@ -972,7 +1122,7 @@ const PostModal = ({ post, onClose, user }: { post: Post; onClose: () => void; u
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="w-full max-w-4xl h-full md:max-h-[90vh] bg-slate-900 border-2 border-slate-800 md:rounded-[40px] shadow-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-4xl h-full md:max-h-[90vh] bg-card border-2 border-border-theme md:rounded-[40px] shadow-2xl overflow-hidden flex flex-col"
       >
         <div className="relative h-64 md:h-96 shrink-0">
           <img 
@@ -1007,7 +1157,7 @@ const PostModal = ({ post, onClose, user }: { post: Post; onClose: () => void; u
           </div>
         </div>
         <div className="p-6 md:p-12 overflow-y-auto">
-          <div className="prose prose-invert prose-slate max-w-none">
+          <div className="prose dark:prose-invert prose-slate max-w-none">
             <div className="text-text-muted text-lg leading-relaxed space-y-6">
               <ReactMarkdown>{sanitizedContent}</ReactMarkdown>
             </div>
@@ -1029,7 +1179,7 @@ const PostModal = ({ post, onClose, user }: { post: Post; onClose: () => void; u
   );
 };
 
-const ArticlesPage = ({ user }: { user: UserProfile | null }) => {
+const _ArticlesPage = ({ user }: { user: UserProfile | null }) => {
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
@@ -1114,7 +1264,7 @@ const ArticlesPage = ({ user }: { user: UserProfile | null }) => {
                   </div>
 
                   <div className="p-6 pt-0 relative z-20">
-                    <div className="border-t border-slate-800 pt-4">
+                    <div className="border-t border-border-theme pt-4">
                       <p className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-2">Compartilhar</p>
                       <ShareButtons title={post.title} url={window.location.origin + '/articles'} />
                     </div>
@@ -1129,16 +1279,85 @@ const ArticlesPage = ({ user }: { user: UserProfile | null }) => {
   );
 };
 
+// --- Notification Handler ---
+const NOTIFICATION_MESSAGES = [
+  "É hora de registrar sua gratidão hoje! ✨",
+  "O que fez seu coração vibrar hoje? 💖",
+  "Um pequeno registro de gratidão muda o seu dia. Vamos lá? 📓",
+  "O segredo da felicidade é a gratidão. O que você agradece agora? 🙏",
+  "Sua mente agradecida é um imã para milagres. Registre um! ✨",
+  "Não deixe o dia acabar sem notar algo bom. ☀️",
+  "Pelo que você é mais grato nesta jornada? 🚀"
+];
+
+const NotificationHandler = ({ user }: { user: UserProfile }) => {
+  useEffect(() => {
+    if (!user.notificationsEnabled || !user.notificationTime) return;
+
+    const checkNotifications = () => {
+      const now = new Date();
+      const currentHours = now.getHours().toString().padStart(2, '0');
+      const currentMinutes = now.getMinutes().toString().padStart(2, '0');
+      const currentTimeString = `${currentHours}:${currentMinutes}`;
+
+      if (currentTimeString === user.notificationTime) {
+        const lastNotified = localStorage.getItem('lastNotificationDate');
+        const today = new Date().toDateString();
+        
+        if (lastNotified !== today) {
+          const randomIndex = Math.floor(Math.random() * NOTIFICATION_MESSAGES.length);
+          showDiaryNotification(NOTIFICATION_MESSAGES[randomIndex]);
+          localStorage.setItem('lastNotificationDate', today);
+        }
+      }
+    };
+
+    const interval = setInterval(checkNotifications, 30000);
+    return () => clearInterval(interval);
+  }, [user.notificationsEnabled, user.notificationTime]);
+
+  return null;
+};
+
+const showDiaryNotification = async (message: string) => {
+  if (!("Notification" in window)) return;
+  if (Notification.permission === "granted") {
+    const options = {
+      body: message,
+      icon: '/favicon.svg',
+      badge: '/favicon.svg',
+      tag: 'diary-reminder',
+      renotify: true
+    };
+
+    try {
+      if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        const registration = await navigator.serviceWorker.ready;
+        await registration.showNotification('Diário da Gratidão', options);
+      } else {
+        new Notification('Diário da Gratidão', options);
+      }
+    } catch (err) {
+      console.error('Erro ao mostrar notificação:', err);
+      // Fallback for some browsers
+      new Notification('Diário da Gratidão', options);
+    }
+  }
+};
+
 const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: { 
   user: UserProfile, 
   onLogout: () => void,
   installPrompt: any,
   onInstall: () => void
 }) => {
+  const { showToast } = useToast();
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches;
   const [isEditing, setIsEditing] = useState(false);
   const [newName, setNewName] = useState(user.displayName);
   const [loading, setLoading] = useState(false);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   const handleUpdateName = async () => {
     if (!newName.trim() || newName === user.displayName) {
@@ -1153,6 +1372,7 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
       if (auth.currentUser) {
         await updateProfile(auth.currentUser, { displayName: newName });
       }
+      showToast('Nome atualizado com sucesso!', 'success');
       setIsEditing(false);
     } catch (err) {
       console.error('Erro ao atualizar nome:', err);
@@ -1160,6 +1380,36 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Limit at 200KB for Base64 storage in Firestore (best practice for this type of applet)
+    if (file.size > 200 * 1024) {
+      showToast('A imagem é muito grande. Por favor, escolha uma imagem menor que 200KB.', 'error');
+      return;
+    }
+
+    setUploading(true);
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const base64String = reader.result as string;
+      try {
+        const userRef = doc(db, 'users', user.uid);
+        await setDoc(userRef, { avatarUrl: base64String }, { merge: true });
+        if (auth.currentUser) {
+          await updateProfile(auth.currentUser, { photoURL: base64String });
+        }
+      } catch (err) {
+        console.error('Erro ao carregar avatar:', err);
+        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
+      } finally {
+        setUploading(false);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const toggleNotifications = async () => {
@@ -1170,7 +1420,7 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
       if (newValue && "Notification" in window) {
         const permission = await Notification.requestPermission();
         if (permission !== 'granted') {
-          alert('Para receber lembretes, você precisa permitir notificações nas configurações do seu navegador.');
+          showToast('Para receber lembretes, você precisa permitir notificações nas configurações do seu navegador.', 'warning');
           setNotificationsLoading(false);
           return;
         }
@@ -1203,13 +1453,32 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
       
       <div className="space-y-6">
         <Card className="space-y-6">
-          <div className="flex items-center gap-4 border-b border-slate-800 pb-6">
-            <div className="w-16 h-16 bg-slate-800 rounded-full flex items-center justify-center text-text-muted">
-              <User className="w-8 h-8" />
+          <div className="flex flex-col md:flex-row items-center gap-6 border-b border-slate-800 pb-8">
+            <div className="relative group">
+              <div className="w-24 h-24 bg-slate-800 rounded-2xl flex items-center justify-center text-text-muted overflow-hidden ring-4 ring-bg shadow-2xl transition-transform group-hover:scale-105">
+                {user.avatarUrl ? (
+                  <img src={user.avatarUrl} alt={user.displayName} className="w-full h-full object-cover" />
+                ) : (
+                  <User className="w-10 h-10" />
+                )}
+                {uploading && (
+                  <div className="absolute inset-0 bg-bg/80 flex items-center justify-center">
+                    <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}>
+                      <Sparkles className="w-6 h-6 text-primary" />
+                    </motion.div>
+                  </div>
+                )}
+              </div>
+              <label className="absolute -bottom-2 -right-2 w-10 h-10 bg-secondary text-white rounded-xl shadow-lg border-2 border-bg flex items-center justify-center cursor-pointer hover:bg-secondary/90 transition-colors">
+                <Camera className="w-5 h-5" />
+                <input type="file" className="hidden" accept="image/*" onChange={handleAvatarUpload} />
+              </label>
             </div>
-            <div>
-              <h3 className="font-bold text-xl">{user.displayName}</h3>
-              <p className="text-text-muted text-sm">Membro desde {format(new Date(), 'MMMM yyyy', { locale: ptBR })}</p>
+            <div className="text-center md:text-left">
+              <h3 className="font-bold text-2xl mb-1">{user.displayName}</h3>
+              <p className="text-text-muted text-sm flex items-center justify-center md:justify-start gap-2 uppercase tracking-widest font-bold">
+                <Sparkles className="w-3 h-3 text-secondary" /> {user.points || 0} Pontos Acumulados
+              </p>
             </div>
           </div>
 
@@ -1291,29 +1560,92 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
           </div>
         </Card>
 
-        {installPrompt && (
+        {!isStandalone && (
           <Card className="space-y-4 border-2 border-secondary/20 bg-secondary/5">
             <h3 className="font-bold flex items-center gap-2 text-secondary">
               <Download className="w-5 h-5" /> Experiência App
             </h3>
-            <p className="text-sm text-text-muted leading-relaxed">
-              Instale o Diário da Gratidão na sua tela inicial para acesso rápido e notificações offline.
-            </p>
-            <Button onClick={onInstall} className="w-full bg-secondary shadow-lg">Instalar Aplicativo</Button>
+            
+            {installPrompt ? (
+              <>
+                <p className="text-sm text-text-muted leading-relaxed">
+                  Instale o Diário da Gratidão na sua tela inicial para acesso rápido e notificações offline.
+                </p>
+                <Button onClick={onInstall} className="w-full bg-secondary shadow-lg">Instalar Aplicativo Agora</Button>
+              </>
+            ) : (
+              <div className="space-y-4">
+                <p className="text-sm text-text-muted leading-relaxed">
+                  Para instalar no seu dispositivo e usar offline:
+                </p>
+                <div className="space-y-3">
+                  <div className="flex items-start gap-3 bg-card p-3 rounded-xl border border-border-theme">
+                    <div className="w-6 h-6 rounded-full bg-secondary/10 flex items-center justify-center text-[10px] font-bold text-secondary shrink-0">iOS</div>
+                    <p className="text-[10px] text-text-muted">No Safari, toque no ícone de <span className="font-bold text-text">Compartilhar</span> (quadrado com seta) e selecione <span className="font-bold text-text">"Adicionar à Tela de Início"</span>.</p>
+                  </div>
+                  <div className="flex items-start gap-3 bg-card p-3 rounded-xl border border-border-theme">
+                    <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary shrink-0">And</div>
+                    <p className="text-[10px] text-text-muted">Toque nos <span className="font-bold text-text">três pontos</span> no canto superior e selecione <span className="font-bold text-text">"Instalar Aplicativo"</span>.</p>
+                  </div>
+                </div>
+              </div>
+            )}
           </Card>
         )}
 
-        <div className="pt-4">
-          <Button variant="ghost" onClick={onLogout} className="w-full text-accent hover:bg-accent/5 font-bold flex items-center justify-center gap-2">
-            <LogOut className="w-5 h-5" /> Sair da Conta
-          </Button>
+          <div className="border-t border-border-theme pt-6 space-y-4">
+            <h4 className="text-xs font-black uppercase tracking-widest text-text-muted">Sistema</h4>
+            <div className="flex items-center justify-between p-4 bg-card rounded-2xl border border-border-theme">
+              <div>
+                <div className="text-sm font-bold">Versão do App</div>
+                <div className="text-[10px] text-text-muted uppercase tracking-widest">1.2.0 (Stable)</div>
+              </div>
+              <Button 
+                variant="ghost" 
+                onClick={() => {
+                  if ('serviceWorker' in navigator) {
+                    navigator.serviceWorker.getRegistrations().then((registrations) => {
+                      for (const registration of registrations) {
+                        registration.unregister();
+                      }
+                      window.location.reload();
+                    });
+                  } else {
+                    window.location.reload();
+                  }
+                }}
+                className="text-xs text-secondary hover:bg-secondary/10"
+              >
+                Forçar Atualização
+              </Button>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
   );
 };
 
-const ContactPage = () => {
+// --- Lazy Pages ---
+const LandingPage = lazy(() => Promise.resolve({ default: _LandingPage }));
+const DiaryApp = lazy(() => Promise.resolve({ default: _DiaryApp }));
+const HistoryPage = lazy(() => Promise.resolve({ default: _HistoryPage }));
+const AdminDashboard = lazy(() => Promise.resolve({ default: _AdminDashboard }));
+const ExercisesPage = lazy(() => Promise.resolve({ default: _ExercisesPage }));
+const ArticlesPage = lazy(() => Promise.resolve({ default: _ArticlesPage }));
+const ContactPage = lazy(() => Promise.resolve({ default: _ContactPage }));
+const LegalPage = lazy(() => Promise.resolve({ default: _LegalPage }));
+
+const LoadingPage = () => (
+  <div className="min-h-screen flex items-center justify-center bg-bg">
+    <motion.div 
+      animate={{ rotate: 360 }}
+      transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+      className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full"
+    />
+  </div>
+);
+
+const _ContactPage = () => {
   const [formData, setFormData] = useState({ name: '', email: '', message: '' });
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -1401,16 +1733,199 @@ const ContactPage = () => {
   );
 };
 
-const LegalPage = ({ title, content }: { title: string, content: React.ReactNode }) => (
+const _LegalPage = ({ title, content }: { title: string, content: React.ReactNode }) => (
   <div className="max-w-3xl mx-auto px-4 py-20 space-y-8">
     <h1 className="text-4xl font-extrabold text-text">{title}</h1>
-    <Card className="prose prose-invert max-w-none text-text-muted leading-relaxed space-y-4">
+    <Card className="prose dark:prose-invert max-w-none text-text-muted leading-relaxed space-y-4">
       {content}
     </Card>
   </div>
 );
 
-const LandingPage = () => {
+const BottomTab = ({ to, icon: Icon, label, active }: { to: string; icon: any; label: string; active: boolean }) => (
+  <Link to={to} className="flex flex-col items-center justify-center flex-1 gap-1 group">
+    <div className={cn(
+      "p-1.5 rounded-xl transition-all duration-300",
+      active ? "bg-primary text-white scale-110 shadow-lg shadow-primary/30" : "text-text-muted hover:text-secondary hover:bg-slate-800"
+    )}>
+      <Icon className="w-5 h-5" />
+    </div>
+    <span className={cn(
+      "text-[9px] font-bold uppercase tracking-widest transition-colors duration-300",
+      active ? "text-primary" : "text-text-muted"
+    )}>
+      {label}
+    </span>
+  </Link>
+);
+
+const MobileBottomNav = ({ user, theme, onToggleTheme }: { user: UserProfile | null, theme: string, onToggleTheme: () => void }) => {
+  const location = useLocation();
+  const activeTab = (path: string) => location.pathname === path;
+
+  return (
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200 dark:border-white/5 shadow-[0_-10px_30px_-15px_rgba(0,0,0,0.5)] safe-area-bottom">
+      <div className="flex items-center justify-around h-20 px-4">
+        <BottomTab to="/" icon={Heart} label="Início" active={activeTab('/')} />
+        <BottomTab to="/articles" icon={Book} label="Luz" active={activeTab('/articles')} />
+        
+        {/* Central Emphasized Button for Diary */}
+        <Link to="/app" className="relative -top-6 flex flex-col items-center">
+          <div className={cn(
+            "w-14 h-14 rounded-2xl flex items-center justify-center shadow-2xl transition-all duration-500 hover:rotate-6",
+            activeTab('/app') 
+              ? "bg-secondary text-white scale-110 rotate-3 shadow-secondary/40 ring-4 ring-bg" 
+              : "bg-primary text-white shadow-primary/40"
+          )}>
+            <Plus className={cn("w-7 h-7 transition-transform", activeTab('/app') ? "rotate-45" : "rotate-0")} />
+          </div>
+          <span className={cn(
+            "text-[9px] font-bold uppercase tracking-widest mt-1",
+            activeTab('/app') ? "text-secondary font-black" : "text-primary"
+          )}>
+            Diário
+          </span>
+        </Link>
+        <BottomTab to="/exercises" icon={Sparkles} label="Treino" active={activeTab('/exercises')} />
+        
+        {/* Theme Toggle + Me combined or separate? Let's just use Me for setting/user */}
+        <Link to={user ? "/app/settings" : "/app"} className="flex flex-col items-center justify-center flex-1 gap-1 group">
+          <div className={cn(
+            "p-0.5 rounded-xl transition-all duration-300 overflow-hidden border-2",
+            activeTab('/app/settings') 
+              ? "border-primary scale-110 shadow-lg shadow-primary/30" 
+              : "border-transparent text-text-muted hover:text-secondary hover:bg-slate-800"
+          )}>
+            {user?.avatarUrl ? (
+              <img src={user.avatarUrl} alt="" className="w-7 h-7 object-cover rounded-lg" />
+            ) : (
+              <div className="w-7 h-7 flex items-center justify-center">
+                <User className="w-5 h-5" />
+              </div>
+            )}
+          </div>
+          <span className={cn(
+            "text-[9px] font-bold uppercase tracking-widest transition-colors duration-300",
+            activeTab('/app/settings') ? "text-primary" : "text-text-muted"
+          )}>
+            Eu
+          </span>
+        </Link>
+      </div>
+      <div className="h-[env(safe-area-inset-bottom)]" />
+    </nav>
+  );
+};
+
+const MoodChart = ({ entries }: { entries: Entry[] }) => {
+  const data = useMemo(() => {
+    const last7Days = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      return format(d, 'dd/MM');
+    }).reverse();
+
+    const counts = last7Days.map(day => {
+      const dayEntries = entries.filter(e => format(new Date(e.timestamp), 'dd/MM') === day);
+      return {
+        name: day,
+        registros: dayEntries.length
+      };
+    });
+    return counts;
+  }, [entries]);
+
+  return (
+    <div className="h-48 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={data}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
+          <XAxis 
+            dataKey="name" 
+            stroke="#94A3B8" 
+            fontSize={10} 
+            tickLine={false} 
+            axisLine={false} 
+          />
+          <YAxis hide />
+          <Tooltip 
+            contentStyle={{ backgroundColor: '#1E293B', border: 'none', borderRadius: '8px', color: '#F1F5F9' }}
+            itemStyle={{ color: '#2EC4B6' }}
+          />
+          <Line 
+            type="monotone" 
+            dataKey="registros" 
+            stroke="#2EC4B6" 
+            strokeWidth={3} 
+            dot={{ r: 4, fill: '#2EC4B6' }} 
+            activeDot={{ r: 6 }} 
+          />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
+
+const AIInsights = ({ entries }: { entries: Entry[] }) => {
+  const [reflection, setReflection] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const generateReflection = async () => {
+    if (entries.length === 0) return;
+    setLoading(true);
+    try {
+      const recentContent = entries.slice(0, 5).map(e => {
+        // Strip HTML
+        const doc = new DOMParser().parseFromString(e.content, 'text/html');
+        return doc.body.textContent || "";
+      }).join('\n---\n');
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: `Analise as seguintes entradas de diário de gratidão de um usuário e forneça uma reflexão curta (máximo 300 caracteres), inspiradora e positiva sobre o estado emocional e os temas recorrentes. Seja como um mentor atencioso.\n\nEntradas:\n${recentContent}`,
+      });
+
+      setReflection(response.text || "Continue espalhando luz e gratidão!");
+    } catch (err) {
+      console.error('Erro AI:', err);
+      setReflection("Sua jornada de gratidão é única. Continue escrevendo para descobrir novos insights.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Card className="border-primary/20 bg-primary/5 space-y-4">
+      <div className="flex items-center justify-between">
+        <h3 className="font-bold flex items-center gap-2 text-primary">
+          <SparklesIcon className="w-5 h-5" /> Reflexão AI
+        </h3>
+        {!reflection && !loading && (
+          <Button onClick={generateReflection} variant="secondary" className="px-3 py-1 text-[10px] h-auto">
+            Gerar Insights
+          </Button>
+        )}
+      </div>
+      
+      {loading ? (
+        <div className="py-4 space-y-2">
+          <div className="h-4 bg-primary/10 rounded animate-pulse w-3/4" />
+          <div className="h-4 bg-primary/10 rounded animate-pulse w-1/2" />
+        </div>
+      ) : reflection ? (
+        <p className="text-sm italic text-text leading-relaxed">
+          "{reflection}"
+        </p>
+      ) : (
+        <p className="text-xs text-text-muted">
+          Clique para analisar seus registros recentes e ter uma visão inspiradora da sua semana.
+        </p>
+      )}
+    </Card>
+  );
+};
+
+const _LandingPage = () => {
   const [posts, setPosts] = useState<Post[]>([]);
 
   useEffect(() => {
@@ -1692,7 +2207,7 @@ const RichTextEditor = ({ value, onChange, placeholder }: { value: string, onCha
     },
     editorProps: {
       attributes: {
-        class: 'prose prose-invert max-w-none min-h-[200px] p-6 text-xl outline-none bg-transparent text-text focus:outline-none',
+        class: 'prose dark:prose-invert max-w-none min-h-[200px] p-6 text-xl outline-none bg-transparent text-text focus:outline-none',
       },
     },
   });
@@ -1755,10 +2270,18 @@ const RichTextEditor = ({ value, onChange, placeholder }: { value: string, onCha
   );
 };
 
-const DiaryApp = ({ user }: { user: UserProfile }) => {
+const _DiaryApp = ({ user, installPrompt, onInstall }: { 
+  user: UserProfile, 
+  installPrompt: any, 
+  onInstall: () => void 
+}) => {
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+  const isOnline = useOnlineStatus();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [newEntry, setNewEntry] = useState('');
   const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<'diary' | 'insights'>('diary');
   const [latestPosts, setLatestPosts] = useState<Post[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const [shareEntry, setShareEntry] = useState<Entry | null>(null);
@@ -1823,7 +2346,8 @@ const DiaryApp = ({ user }: { user: UserProfile }) => {
           handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
         }
       }
-
+      
+      showToast('Momento de gratidão salvo com sucesso! ✨', 'success');
       setNewEntry('');
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, path);
@@ -1836,7 +2360,7 @@ const DiaryApp = ({ user }: { user: UserProfile }) => {
       <motion.div 
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-slate-800/30 p-8 rounded-[40px] border border-slate-800"
+        className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-secondary/5 dark:bg-slate-800/30 p-8 rounded-[40px] border border-border-theme"
       >
         <div className="space-y-2">
           <h1 className="text-4xl font-extrabold text-text flex items-center gap-3">
@@ -1845,8 +2369,25 @@ const DiaryApp = ({ user }: { user: UserProfile }) => {
           <p className="text-text-muted text-lg">Como está seu coração hoje?</p>
         </div>
         
-        <div className="flex gap-4">
-          <div className="bg-slate-900/50 backdrop-blur-sm p-4 rounded-3xl border border-slate-800 flex items-center gap-4">
+        <div className="flex flex-wrap gap-4">
+          {!window.matchMedia('(display-mode: standalone)').matches && (
+            <Button 
+              onClick={() => {
+                if (installPrompt) {
+                  onInstall();
+                } else {
+                  // Redirect to settings or show guide
+                  navigate('/app/settings');
+                  showToast('Siga as instruções nas configurações para instalar!', 'info');
+                }
+              }} 
+              variant="secondary" 
+              className="bg-secondary/10 border-secondary/20 text-secondary hover:bg-secondary/20 flex items-center gap-2"
+            >
+              <Download className="w-5 h-5" /> {installPrompt ? 'Instalar App' : 'Como Instalar'}
+            </Button>
+          )}
+          <div className="bg-card backdrop-blur-sm p-4 rounded-3xl border border-border-theme flex items-center gap-4">
             <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center text-primary">
               <Sparkles className="w-6 h-6" />
             </div>
@@ -1856,7 +2397,7 @@ const DiaryApp = ({ user }: { user: UserProfile }) => {
             </div>
           </div>
 
-          <div className="bg-slate-900/50 backdrop-blur-sm p-4 rounded-3xl border border-slate-800 flex items-center gap-4">
+          <div className="bg-card backdrop-blur-sm p-4 rounded-3xl border border-border-theme flex items-center gap-4">
             <div className="w-12 h-12 bg-secondary/10 rounded-2xl flex items-center justify-center text-secondary">
               <Calendar className="w-6 h-6" />
             </div>
@@ -1870,6 +2411,44 @@ const DiaryApp = ({ user }: { user: UserProfile }) => {
 
       <div className="grid lg:grid-cols-[1fr_300px] gap-8">
       <div className="space-y-8">
+        
+        <div className="flex bg-card p-1 rounded-2xl border border-border-theme">
+          <button 
+            onClick={() => setView('diary')}
+            className={cn("flex-1 py-2 text-xs font-bold rounded-xl transition-all", view === 'diary' ? "bg-primary text-white shadow-lg" : "text-text-muted hover:text-text")}
+          >
+            Escrever & Memórias
+          </button>
+          <button 
+            onClick={() => setView('insights')}
+            className={cn("flex-1 py-2 text-xs font-bold rounded-xl transition-all", view === 'insights' ? "bg-primary text-white shadow-lg" : "text-text-muted hover:text-text")}
+          >
+            Insights & Stats
+          </button>
+        </div>
+
+        {view === 'insights' ? (
+          <div className="space-y-8">
+            <AIInsights entries={entries} />
+            <Card className="space-y-6">
+              <h3 className="font-bold flex items-center gap-2 text-secondary">
+                <History className="w-5 h-5" /> Frequência Semanal
+              </h3>
+              <MoodChart entries={entries} />
+              <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border-theme">
+                <div className="text-center p-4 bg-secondary/5 rounded-2xl">
+                  <div className="text-2xl font-black text-secondary">{entries.length}</div>
+                  <div className="text-[9px] font-bold text-text-muted uppercase tracking-widest">Registros Totais</div>
+                </div>
+                <div className="text-center p-4 bg-primary/5 rounded-2xl">
+                  <div className="text-2xl font-black text-primary">{user.points}</div>
+                  <div className="text-[9px] font-bold text-text-muted uppercase tracking-widest">Nível de Gratidão</div>
+                </div>
+              </div>
+            </Card>
+          </div>
+        ) : (
+          <>
         <h1 className="text-3xl font-extrabold text-text">Pelo que você é grato hoje?</h1>
 
       {/* Entry Form */}
@@ -1881,7 +2460,7 @@ const DiaryApp = ({ user }: { user: UserProfile }) => {
               onChange={setNewEntry} 
               placeholder="Escreva aqui o seu momento de gratidão... (Ex: Café da manhã com minha família)"
             />
-            <div className="p-4 bg-slate-800/50 border-t border-slate-800 flex items-center justify-between">
+            <div className="p-4 bg-card border-t border-border-theme flex items-center justify-between">
               <span className="text-xs text-text-muted font-medium">
                 {newEntry.length > 7 ? `Salvando automaticamente...` : `Pronto para escrever`}
               </span>
@@ -1904,7 +2483,7 @@ const DiaryApp = ({ user }: { user: UserProfile }) => {
             <div className="text-center py-10 text-text-muted">Carregando...</div>
           ) : entries.length === 0 ? (
             <FadeIn>
-              <div className="text-center py-10 bg-slate-800/50 rounded-2xl border-2 border-dashed border-slate-700 text-text-muted">
+              <div className="text-center py-10 bg-card rounded-2xl border-2 border-dashed border-border-theme text-text-muted">
                 Nenhuma anotação ainda. Comece agora!
               </div>
             </FadeIn>
@@ -1928,13 +2507,13 @@ const DiaryApp = ({ user }: { user: UserProfile }) => {
                         </div>
                         <button 
                           onClick={() => setShareEntry(entry)}
-                          className="lg:opacity-0 group-hover:opacity-100 p-1.5 hover:bg-slate-700 rounded-lg transition-all text-text-muted hover:text-secondary"
+                          className="lg:opacity-0 group-hover:opacity-100 p-1.5 hover:bg-border-theme/20 rounded-lg transition-all text-text-muted hover:text-secondary"
                           title="Partilhar"
                         >
                           <Share2 className="w-4 h-4" />
                         </button>
                       </div>
-                      <div className="text-text text-lg leading-relaxed prose prose-invert max-w-none">
+                      <div className="text-text text-lg leading-relaxed prose dark:prose-invert max-w-none">
                         <SanitizedHTML html={entry.content} />
                       </div>
                     </Card>
@@ -1944,15 +2523,44 @@ const DiaryApp = ({ user }: { user: UserProfile }) => {
             </div>
           )}
         </div>
-      </div>
+      </>
+    )}
+  </div>
 
       {/* Sidebar Widgets */}
       <aside className="space-y-6">
+        {/* Connectivity Status Widget */}
+        <Card className={cn(
+          "p-4 flex items-center gap-4 transition-all duration-500 border",
+          isOnline ? "bg-green-500/5 border-green-500/20" : "bg-amber-500/5 border-amber-500/20"
+        )}>
+          <div className={cn(
+            "w-10 h-10 rounded-xl flex items-center justify-center transition-colors",
+            isOnline ? "bg-green-500/20 text-green-500" : "bg-amber-500/20 text-amber-500"
+          )}>
+            {isOnline ? <Wifi className="w-5 h-5" /> : <WifiOff className="w-5 h-5" />}
+          </div>
+          <div>
+            <div className="font-bold text-xs uppercase tracking-widest leading-none mb-1">Status</div>
+            <div className="text-[10px] font-bold text-text-muted flex items-center gap-1">
+              {isOnline ? (
+                <>Sincronizado <CheckCircle2 className="w-2 h-2 text-green-500" /></>
+              ) : (
+                <>Offline (Persistência Ativa) <AlertTriangle className="w-2 h-2 text-amber-500" /></>
+              )}
+            </div>
+          </div>
+        </Card>
+
         {/* User Stats Widget */}
         <Card className="p-6 space-y-4">
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-slate-800 rounded-full flex items-center justify-center text-text-muted">
-              <User className="w-6 h-6" />
+            <div className="w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center overflow-hidden">
+               {user.avatarUrl ? (
+                 <img src={user.avatarUrl} alt="" className="w-full h-full object-cover" />
+               ) : (
+                 <User className="w-6 h-6 text-primary" />
+               )}
             </div>
             <div>
               <div className="font-bold text-text">Olá, {user.displayName}!</div>
@@ -2004,7 +2612,8 @@ const DiaryApp = ({ user }: { user: UserProfile }) => {
 
 // --- Admin Dashboard ---
 
-const AdminDashboard = () => {
+const _AdminDashboard = () => {
+  const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<'posts' | 'missions' | 'exercises' | 'messages'>('posts');
   const [posts, setPosts] = useState<Post[]>([]);
   const [missions, setMissions] = useState<Mission[]>([]);
@@ -2019,7 +2628,7 @@ const AdminDashboard = () => {
   const [aiExerciseLoading, setAiExerciseLoading] = useState(false);
   const [autoGeneratingExercise, setAutoGeneratingExercise] = useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
-  const [aiMissionPrompt, setAiMissionPrompt] = useState('');
+  const [aiMissionPrompt, setAiMissionPrompt] = useState('Desafio de 7 dias de atos aleatórios de gentileza');
   const [aiExercisePrompt, setAiExercisePrompt] = useState('');
   
   const [currentPost, setCurrentPost] = useState<Partial<Post>>({
@@ -2193,6 +2802,42 @@ const AdminDashboard = () => {
       console.error('Erro ao gerar missão com IA:', err);
     } finally {
       setAiMissionLoading(false);
+    }
+  };
+
+  const handleSeedSpecificMission = async () => {
+    setAutoGeneratingMission(true);
+    try {
+      const prompt = "Desafio de 7 dias de atos aleatórios de gentileza";
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: `Gere uma missão inspiradora baseada no tema: "${prompt}".`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              description: { type: Type.STRING },
+              points: { type: Type.NUMBER },
+              category: { type: Type.STRING, enum: ["Diário", "Social", "Físico", "Mental"] }
+            },
+            required: ["title", "description", "points", "category"]
+          }
+        }
+      });
+
+      const data = JSON.parse(response.text);
+      await addDoc(collection(db, 'missions'), {
+        ...data,
+        active: true,
+        timestamp: Date.now()
+      });
+      showToast('Missão semeada com sucesso!', 'success');
+    } catch (err) {
+      console.error('Erro ao semear missão:', err);
+    } finally {
+      setAutoGeneratingMission(false);
     }
   };
 
@@ -2596,11 +3241,11 @@ const AdminDashboard = () => {
                 </div>
               </div>
               <Button 
-                onClick={handleGenerateMissionAI} 
-                disabled={aiMissionLoading || !aiMissionPrompt.trim()}
+                onClick={handleSeedSpecificMission} 
+                disabled={aiMissionLoading}
                 className="mt-4 w-full h-12 bg-primary flex items-center justify-center gap-2"
               >
-                {aiMissionLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}><Sparkles className="w-4 h-4" /></motion.div> : <><Sparkles className="w-4 h-4" /> Gerar Missão</>}
+                {aiMissionLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}><Sparkles className="w-4 h-4" /></motion.div> : <><Sparkles className="w-4 h-4" /> Semear Desafio VIP</>}
               </Button>
             </Card>
 
@@ -2878,6 +3523,21 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const [theme, setTheme] = useState(localStorage.getItem('theme') || 'dark');
+
+  const toggleTheme = () => {
+    const newTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(newTheme);
+    localStorage.setItem('theme', newTheme);
+  };
+
+  useEffect(() => {
+    if (theme === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [theme]);
 
   const handleInstallClick = async () => {
     if (!deferredPrompt) return;
@@ -2927,6 +3587,7 @@ export default function App() {
             const newUser = {
               uid: firebaseUser.uid,
               displayName: firebaseUser.displayName || 'Usuário',
+              avatarUrl: firebaseUser.photoURL || null,
               streak: 0,
               points: 0,
               lastEntryDate: null,
@@ -3001,11 +3662,18 @@ export default function App() {
 
   return (
     <Router>
-      <ErrorBoundary>
-        <ScrollToTop />
-        <div className="min-h-screen bg-bg text-text font-sans selection:bg-primary/20 selection:text-primary">
-          {/* Navigation */}
-        <nav className="sticky top-0 z-50 bg-bg/90 backdrop-blur-md border-b border-slate-800 shadow-sm">
+      <ToastProvider>
+        <ErrorBoundary>
+          <ScrollToTop />
+          <div className={cn(
+            "min-h-screen bg-bg text-text font-sans selection:bg-primary/20 selection:text-primary transition-colors duration-300",
+            "pb-24 md:pb-0" // Space for bottom nav on mobile
+          )}>
+            <ConnectionStatus />
+            {user && <NotificationHandler user={user} />}
+            <MobileBottomNav user={user} theme={theme} onToggleTheme={toggleTheme} />
+            {/* Navigation */}
+          <nav className="sticky top-0 z-50 bg-bg/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 shadow-sm">
           <div className="max-w-6xl mx-auto px-4 h-20 flex items-center justify-between">
             <Link to="/" className="flex items-center gap-3 font-extrabold text-2xl text-secondary tracking-tighter">
               <div className="w-10 h-10 bg-primary rounded-xl flex items-center justify-center text-white shadow-lg">
@@ -3018,6 +3686,17 @@ export default function App() {
               <Link to="/" className="text-sm font-bold text-text-muted hover:text-secondary transition-colors">Início</Link>
               <Link to="/articles" className="text-sm font-bold text-text-muted hover:text-secondary transition-colors">Artigos</Link>
               <Link to="/exercises" className="text-sm font-bold text-text-muted hover:text-secondary transition-colors">Exercícios</Link>
+              
+              <div className="h-6 w-px bg-slate-200 dark:bg-slate-800" />
+              
+              <button 
+                onClick={toggleTheme}
+                className="p-2 text-text-muted hover:text-primary transition-all rounded-xl hover:bg-slate-800/50"
+                title={theme === 'dark' ? 'Ativar Modo Claro' : 'Ativar Modo Escuro'}
+              >
+                {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+              </button>
+
               {user && user.role === 'admin' && (
                 <Link to="/admin" className="text-sm font-bold text-accent hover:text-accent/80 transition-colors">Admin</Link>
               )}
@@ -3033,8 +3712,14 @@ export default function App() {
                   <Link to="/app">
                     <Button variant="secondary" className="text-sm px-6">Meu Diário</Button>
                   </Link>
-                  <Link to="/settings" className="p-2 text-text-muted hover:text-secondary transition-all">
-                    <User className="w-5 h-5" />
+                  <Link to="/app/settings" className="p-0.5 text-text-muted hover:text-secondary transition-all rounded-full border-2 border-transparent hover:border-secondary overflow-hidden">
+                    {user.avatarUrl ? (
+                      <img src={user.avatarUrl} alt="" className="w-8 h-8 object-cover rounded-full" />
+                    ) : (
+                      <div className="w-8 h-8 flex items-center justify-center">
+                        <User className="w-5 h-5" />
+                      </div>
+                    )}
                   </Link>
                 </div>
               ) : (
@@ -3044,12 +3729,27 @@ export default function App() {
               )}
             </div>
 
-            <button className="md:hidden p-2 text-text-muted" onClick={() => setIsMenuOpen(!isMenuOpen)}>
-              {isMenuOpen ? <X /> : <Menu />}
-            </button>
+            <div className="flex items-center gap-4">
+              <button 
+                onClick={toggleTheme}
+                className="md:hidden p-2 text-text-muted"
+                aria-label="Toggle Theme"
+              >
+                {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+              </button>
+              {user && (
+                <div className="md:hidden flex items-center gap-2 px-3 py-1 bg-primary/10 text-primary rounded-full border border-primary/20">
+                  <Sparkles className="w-3 h-3" />
+                  <span className="text-[10px] font-bold">{user.points || 0}</span>
+                </div>
+              )}
+              <button className="md:hidden p-2 text-text-muted" onClick={() => setIsMenuOpen(!isMenuOpen)}>
+                {isMenuOpen ? <X /> : <List className="w-6 h-6" />}
+              </button>
+            </div>
           </div>
 
-          {/* Mobile Menu */}
+          {/* Mobile Menu - Simplified to only extra links */}
           <AnimatePresence>
             {isMenuOpen && (
               <motion.div
@@ -3059,28 +3759,30 @@ export default function App() {
                 className="md:hidden bg-card border-t border-slate-800 overflow-hidden"
               >
                 <div className="p-4 flex flex-col gap-4">
-                  <Link to="/" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-text-muted">Início</Link>
-                  <Link to="/articles" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-text-muted">Artigos</Link>
-                  <Link to="/exercises" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-text-muted">Exercícios</Link>
-                  {user && (
-                    <div className="mx-2 px-4 py-2 bg-primary/10 text-primary rounded-xl border border-primary/20 flex items-center gap-2">
-                      <Sparkles className="w-4 h-4" />
-                      <span className="text-sm font-bold">{user.points || 0} Pontos</span>
-                    </div>
-                  )}
+                  <Link to="/history" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-text-muted flex items-center gap-3">
+                    <History className="w-5 h-5 text-secondary" /> Ver Histórico
+                  </Link>
                   {user && user.role === 'admin' && (
-                    <Link to="/admin" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-accent">Admin</Link>
+                    <Link to="/admin" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-accent flex items-center gap-3">
+                      <Lock className="w-5 h-5" /> Admin Panel
+                    </Link>
                   )}
                   {user ? (
                     <>
-                      <Link to="/history" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-text-muted">Meu Histórico</Link>
-                      <Link to="/app" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-text-muted">Meu Diário</Link>
-                      <Link to="/settings" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-text-muted">Configurações</Link>
-                      <button onClick={() => { handleLogout(); setIsMenuOpen(false); }} className="p-2 font-bold text-left text-accent">Sair</button>
+                      <Link to="/app/settings" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-text-muted flex items-center gap-3">
+                        <User className="w-5 h-5 text-secondary" /> Configurações
+                      </Link>
+                      <button onClick={() => { handleLogout(); setIsMenuOpen(false); }} className="p-2 font-bold text-left text-accent flex items-center gap-3">
+                        <LogOut className="w-5 h-5" /> Sair da Conta
+                      </button>
                     </>
                   ) : (
                     <Link to="/app" onClick={() => setIsMenuOpen(false)} className="p-2 font-bold text-text-muted">Entrar</Link>
                   )}
+                  <div className="border-t border-slate-800 pt-4 flex gap-4">
+                    <Link to="/privacy" onClick={() => setIsMenuOpen(false)} className="text-[10px] text-text-muted uppercase tracking-widest">Privacidade</Link>
+                    <Link to="/terms" onClick={() => setIsMenuOpen(false)} className="text-[10px] text-text-muted uppercase tracking-widest">Termos</Link>
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -3088,83 +3790,85 @@ export default function App() {
         </nav>
 
         <main className="max-w-6xl mx-auto">
-          <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route 
-              path="/app" 
-              element={
-                user ? <DiaryApp user={user} /> : <LoginPage onLogin={handleLogin} />
-              } 
-            />
-            <Route 
-              path="/history" 
-              element={
-                user ? <HistoryPage user={user} /> : <Navigate to="/app" />
-              } 
-            />
-            <Route path="/admin" element={user && user.role === 'admin' ? <AdminDashboard /> : <Navigate to="/" />} />
-            <Route path="/exercises" element={<ExercisesPage user={user} />} />
-            <Route path="/articles" element={<ArticlesPage user={user} />} />
-            <Route path="/contact" element={<ContactPage />} />
-            <Route 
-              path="/terms" 
-              element={
-                <LegalPage 
-                  title="Termos de Uso" 
-                  content={
-                    <>
-                      <p>Ao acessar o Diário da Gratidão, você concorda em cumprir estes termos de serviço, todas as leis e regulamentos aplicáveis.</p>
-                      <h3 className="font-bold text-text pt-4">1. Uso da Licença</h3>
-                      <p>É concedida permissão para baixar temporariamente uma cópia dos materiais no site apenas para visualização transitória pessoal e não comercial.</p>
-                      <h3 className="font-bold text-text pt-4">2. Isenção de Responsabilidade</h3>
-                      <p>Os materiais no site do Diário da Gratidão são fornecidos 'como estão'. Não oferecemos garantias, expressas ou implícitas.</p>
-                    </>
-                  } 
-                />
-              } 
-            />
-            <Route 
-              path="/privacy" 
-              element={
-                <LegalPage 
-                  title="Política de Privacidade" 
-                  content={
-                    <>
-                      <p>A sua privacidade é importante para nós. É política do Diário da Gratidão respeitar a sua privacidade em relação a qualquer informação sua que possamos coletar.</p>
-                      <h3 className="font-bold text-text pt-4">Coleta de Dados</h3>
-                      <p>Solicitamos informações pessoais apenas quando realmente precisamos delas para lhe fornecer um serviço. Fazemo-lo por meios justos e legais, com o seu conhecimento e consentimento.</p>
-                    </>
-                  } 
-                />
-              } 
-            />
-            <Route 
-              path="/cookies" 
-              element={
-                <LegalPage 
-                  title="Política de Cookies" 
-                  content={
-                    <>
-                      <p>Como é prática comum em quase todos os sites profissionais, este site usa cookies, que são pequenos arquivos baixados no seu computador, para melhorar sua experiência.</p>
-                      <h3 className="font-bold text-text pt-4">Como usamos os cookies</h3>
-                      <p>Utilizamos cookies por vários motivos, detalhados abaixo. Infelizmente, na maioria dos casos, não existem opções padrão do setor para desativar os cookies sem desativar completamente a funcionalidade e os recursos que eles adicionam a este site.</p>
-                    </>
-                  } 
-                />
-              } 
-            />
-            <Route 
-              path="/settings" 
-              element={
-                user ? <SettingsPage user={user} onLogout={() => auth.signOut()} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <Navigate to="/app" />
-              } 
-            />
-            <Route path="*" element={<Navigate to="/" />} />
-          </Routes>
+          <Suspense fallback={<LoadingPage />}>
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route 
+                path="/app" 
+                element={
+                  user ? <DiaryApp user={user} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <LoginPage onLogin={handleLogin} />
+                } 
+              />
+              <Route 
+                path="/history" 
+                element={
+                  user ? <HistoryPage user={user} /> : <Navigate to="/app" />
+                } 
+              />
+              <Route path="/admin" element={user && user.role === 'admin' ? <AdminDashboard /> : <Navigate to="/" />} />
+              <Route path="/exercises" element={<ExercisesPage user={user} />} />
+              <Route path="/articles" element={<ArticlesPage user={user} />} />
+              <Route path="/contact" element={<ContactPage />} />
+              <Route 
+                path="/terms" 
+                element={
+                  <LegalPage 
+                    title="Termos de Uso" 
+                    content={
+                      <>
+                        <p>Ao acessar o Diário da Gratidão, você concorda em cumprir estes termos de serviço, todas as leis e regulamentos aplicáveis.</p>
+                        <h3 className="font-bold text-text pt-4">1. Uso da Licença</h3>
+                        <p>É concedida permissão para baixar temporariamente uma cópia dos materiais no site apenas para visualização transitória pessoal e não comercial.</p>
+                        <h3 className="font-bold text-text pt-4">2. Isenção de Responsabilidade</h3>
+                        <p>Os materiais no site do Diário da Gratidão são fornecidos 'como estão'. Não oferecemos garantias, expressas ou implícitas.</p>
+                      </>
+                    } 
+                  />
+                } 
+              />
+              <Route 
+                path="/privacy" 
+                element={
+                  <LegalPage 
+                    title="Política de Privacidade" 
+                    content={
+                      <>
+                        <p>A sua privacidade é importante para nós. É política do Diário da Gratidão respeitar a sua privacidade em relação a qualquer informação sua que possamos coletar.</p>
+                        <h3 className="font-bold text-text pt-4">Coleta de Dados</h3>
+                        <p>Solicitamos informações pessoais apenas quando realmente precisamos delas para lhe fornecer um serviço. Fazemo-lo por meios justos e legais, com o seu conhecimento e consentimento.</p>
+                      </>
+                    } 
+                  />
+                } 
+              />
+              <Route 
+                path="/cookies" 
+                element={
+                  <LegalPage 
+                    title="Política de Cookies" 
+                    content={
+                      <>
+                        <p>Como é prática comum em quase todos os sites profissionais, este site usa cookies, que são pequenos arquivos baixados no seu computador, para melhorar sua experiência.</p>
+                        <h3 className="font-bold text-text pt-4">Como usamos os cookies</h3>
+                        <p>Utilizamos cookies por vários motivos, detalhados abaixo. Infelizmente, na maioria dos casos, não existem opções padrão do setor para desativar os cookies sem desativar completamente a funcionalidade e os recursos que eles adicionam a este site.</p>
+                      </>
+                    } 
+                  />
+                } 
+              />
+              <Route 
+                path="/app/settings" 
+                element={
+                  user ? <SettingsPage user={user} onLogout={() => auth.signOut()} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <Navigate to="/app" />
+                } 
+              />
+              <Route path="*" element={<Navigate to="/" />} />
+            </Routes>
+          </Suspense>
         </main>
 
         {/* Footer */}
-        <footer className="bg-card border-t border-slate-800 py-16 px-4 mt-20">
+        <footer className="bg-card border-t border-border-theme py-16 px-4 mt-20">
           <div className="max-w-6xl mx-auto grid md:grid-cols-3 gap-12 text-center md:text-left">
             <div className="space-y-6">
               <Link to="/" className="flex items-center justify-center md:justify-start gap-3 font-extrabold text-2xl text-secondary tracking-tighter">
@@ -3198,12 +3902,13 @@ export default function App() {
               </ul>
             </div>
           </div>
-          <div className="max-w-6xl mx-auto mt-16 pt-8 border-t border-slate-800 flex flex-col md:flex-row justify-between items-center gap-4 text-text-muted text-[11px] font-bold uppercase tracking-widest">
+          <div className="max-w-6xl mx-auto mt-16 pt-8 border-t border-border-theme flex flex-col md:flex-row justify-between items-center gap-4 text-text-muted text-[11px] font-bold uppercase tracking-widest">
             <span>© 2026 Diário da Gratidão. Feito com ❤️ para você.</span>
           </div>
         </footer>
       </div>
      </ErrorBoundary>
+      </ToastProvider>
     </Router>
   );
 }

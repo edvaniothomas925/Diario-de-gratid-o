@@ -10,7 +10,8 @@
         "streak": { "type": "number", "description": "Dias seguidos de gratidão" },
         "points": { "type": "number", "description": "Pontos acumulados pelo usuário" },
         "lastEntryDate": { "type": "string", "format": "date", "description": "Data da última entrada (YYYY-MM-DD)" },
-        "role": { "type": "string", "enum": ["user", "admin"], "description": "Função do usuário" }
+        "role": { "type": "string", "enum": ["user", "admin"], "description": "Função do usuário" },
+        "avatarUrl": { "type": "string", "description": "URL da imagem de perfil" }
       },
       "required": ["uid", "displayName", "role"]
     },
