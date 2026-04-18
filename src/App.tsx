@@ -4,21 +4,33 @@ import { auth, db } from './firebase';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { GoogleGenAI, Type } from "@google/genai";
 import { onAuthStateChanged, signInAnonymously, updateProfile, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
-import { doc, getDoc, setDoc, collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocFromServer, deleteDoc, limit } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocFromServer, deleteDoc, limit, getDocs, startAfter, where } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import DOMPurify from 'dompurify';
-import { Heart, Book, History, LogOut, User, Sparkles, Calendar, ChevronRight, Menu, X, Plus, Trash2, Eye, EyeOff, Mail, Lock, Share2, Facebook, Twitter, Linkedin, Link as LinkIcon, CheckCircle2, Bold, Italic, List, ListOrdered, AlertTriangle, Sun, Moon, Camera, Upload, Bell, Info, CheckCircle, AlertCircle, Wifi, WifiOff, ExternalLink } from 'lucide-react';
+import { 
+  Heart, Book, History, LogOut, User, Sparkles, Calendar, ChevronRight, Menu, X, Plus, Trash2, 
+  Eye, EyeOff, Mail, Lock, Share2, Facebook, Twitter, Linkedin, Link as LinkIcon, CheckCircle2, 
+  Bold, Italic, List, ListOrdered, AlertTriangle, Sun, Moon, Camera, Upload, Bell, Info, 
+  CheckCircle, AlertCircle, Wifi, WifiOff, ExternalLink, Trophy, Zap, Download, Palette, 
+  Type as TypeIcon, AlignCenter, AlignLeft, AlignRight, Image as ImageIcon
+} from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from './lib/utils';
 import { toPng } from 'html-to-image';
-import { Download, Palette, Type as TypeIcon, AlignCenter, AlignLeft, AlignRight, Image as ImageIcon, Sparkles as SparklesIcon } from 'lucide-react';
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const getAI = () => {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    console.warn("GEMINI_API_KEY is not defined in environment variables.");
+    return null;
+  }
+  return new GoogleGenAI({ apiKey });
+};
 
 // --- Error Handling ---
 enum OperationType {
@@ -538,7 +550,7 @@ const ShareEntryModal = ({ entry, onClose }: { entry: Entry; onClose: () => void
             className={cn("shadow-2xl overflow-hidden", fontFamily, fontSize)}
           >
             <div className="opacity-60 mb-8">
-              <SparklesIcon className="w-10 h-10" />
+              <Sparkles className="w-10 h-10" />
             </div>
             <SanitizedHTML 
               className="leading-tight break-words w-full"
@@ -1182,25 +1194,65 @@ const PostModal = ({ post, onClose, user }: { post: Post; onClose: () => void; u
 const _ArticlesPage = ({ user }: { user: UserProfile | null }) => {
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [filter, setFilter] = useState('Tudo');
+  const [lastDoc, setLastDoc] = useState<any>(null);
+  const [hasMore, setHasMore] = useState(true);
+
+  const PAGE_SIZE = 6;
+
+  const fetchPosts = async (isInitial = false) => {
+    if (isInitial) setLoading(true);
+    else setLoadingMore(true);
+
+    try {
+      const constraints: any[] = [
+        orderBy('timestamp', 'desc'),
+        limit(PAGE_SIZE)
+      ];
+
+      if (filter !== 'Tudo') {
+        constraints.unshift(where('category', '==', filter));
+      }
+
+      if (!isInitial && lastDoc) {
+        constraints.push(startAfter(lastDoc));
+      }
+
+      const q = query(collection(db, 'posts'), ...constraints);
+      const snapshot = await getDocs(q);
+      
+      const newPosts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Post));
+      
+      if (isInitial) {
+        setPosts(newPosts);
+      } else {
+        setPosts(prev => [...prev, ...newPosts]);
+      }
+
+      const lastVisible = snapshot.docs[snapshot.docs.length - 1];
+      setLastDoc(lastVisible);
+      setHasMore(snapshot.docs.length === PAGE_SIZE);
+    } catch (err) {
+      console.error("Erro ao buscar posts:", err);
+    } finally {
+      if (isInitial) setLoading(false);
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
-    const q = query(collection(db, 'posts'), orderBy('timestamp', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Post));
-      setPosts(docs);
-      setLoading(false);
-    });
-    return () => unsubscribe();
-  }, []);
+    fetchPosts(true);
+  }, [filter]);
 
   const categories = useMemo(() => {
-    const cats = new Set(posts.map(p => p.category));
-    return ['Tudo', ...Array.from(cats)].sort();
+    // Para simplificar, usamos as categorias fixas definidas no admin + as encontradas nos posts atuais
+    const fixedCategories = ["Ciência", "Guia", "Inspiração", "Carreira"];
+    const catsFromPosts = Array.from(new Set(posts.map(p => p.category)));
+    const allUnique = Array.from(new Set(['Tudo', ...fixedCategories, ...catsFromPosts])).sort();
+    return allUnique;
   }, [posts]);
-
-  const filteredPosts = filter === 'Tudo' ? posts : posts.filter(p => p.category === filter);
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-12 space-y-12">
@@ -1231,48 +1283,63 @@ const _ArticlesPage = ({ user }: { user: UserProfile | null }) => {
 
       {loading ? (
         <div className="text-center py-20 text-text-muted">Carregando artigos...</div>
-      ) : filteredPosts.length === 0 ? (
+      ) : posts.length === 0 ? (
         <div className="text-center py-20 text-text-muted">Nenhum artigo encontrado nesta categoria.</div>
       ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {filteredPosts.map((post, idx) => (
-            <FadeIn key={post.id} delay={idx * 0.1}>
-              <div className="group flex flex-col h-full relative cursor-pointer" onClick={() => setSelectedPost(post)}>
-                <Card className="p-0 overflow-hidden flex-1 flex flex-col border-b-4 border-b-secondary hover:shadow-xl transition-all relative">
-                  <div className="h-48 bg-slate-800 relative overflow-hidden pointer-events-none">
-                    <img 
-                      src={post.imageUrl || `https://picsum.photos/seed/${post.id}/600/400`} 
-                      alt={post.title} 
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      referrerPolicy="no-referrer"
-                    />
-                    <div className="absolute top-4 left-4 bg-slate-900/90 backdrop-blur px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest text-secondary">
-                      {post.category}
-                    </div>
-                  </div>
-                  
-                  <div className="p-6 space-y-3 flex-1 flex flex-col relative z-10 pointer-events-none">
-                    <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest">{post.date}</span>
-                    <h3 className="text-xl font-bold group-hover:text-primary transition-colors leading-tight">{post.title}</h3>
-                    <p className="text-text-muted text-sm leading-relaxed flex-1 line-clamp-3">{post.excerpt}</p>
-                    
-                    <div className="pt-4">
-                      <div className="flex items-center text-secondary font-bold text-sm gap-1">
-                        Ler artigo completo <ChevronRight className="w-4 h-4" />
+        <div className="space-y-12">
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {posts.map((post, idx) => (
+              <FadeIn key={post.id} delay={idx * 0.1}>
+                <div className="group flex flex-col h-full relative cursor-pointer" onClick={() => setSelectedPost(post)}>
+                  <Card className="p-0 overflow-hidden flex-1 flex flex-col border-b-4 border-b-secondary hover:shadow-xl transition-all relative">
+                    <div className="h-48 bg-slate-800 relative overflow-hidden pointer-events-none">
+                      <img 
+                        src={post.imageUrl || `https://picsum.photos/seed/${post.id}/600/400`} 
+                        alt={post.title} 
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="absolute top-4 left-4 bg-slate-900/90 backdrop-blur px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest text-secondary">
+                        {post.category}
                       </div>
                     </div>
-                  </div>
-
-                  <div className="p-6 pt-0 relative z-20">
-                    <div className="border-t border-border-theme pt-4">
-                      <p className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-2">Compartilhar</p>
-                      <ShareButtons title={post.title} url={window.location.origin + '/articles'} />
+                    
+                    <div className="p-6 space-y-3 flex-1 flex flex-col relative z-10 pointer-events-none">
+                      <span className="text-[10px] font-bold text-text-muted uppercase tracking-widest">{post.date}</span>
+                      <h3 className="text-xl font-bold group-hover:text-primary transition-colors leading-tight">{post.title}</h3>
+                      <p className="text-text-muted text-sm leading-relaxed flex-1 line-clamp-3">{post.excerpt}</p>
+                      
+                      <div className="pt-4">
+                        <div className="flex items-center text-secondary font-bold text-sm gap-1">
+                          Ler artigo completo <ChevronRight className="w-4 h-4" />
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </Card>
-              </div>
-            </FadeIn>
-          ))}
+
+                    <div className="p-6 pt-0 relative z-20">
+                      <div className="border-t border-border-theme pt-4">
+                        <p className="text-[10px] font-bold text-text-muted uppercase tracking-widest mb-2">Compartilhar</p>
+                        <ShareButtons title={post.title} url={window.location.origin + '/articles'} />
+                      </div>
+                    </div>
+                  </Card>
+                </div>
+              </FadeIn>
+            ))}
+          </div>
+
+          {hasMore && (
+            <div className="flex justify-center pt-8">
+              <Button 
+                onClick={() => fetchPosts(false)} 
+                disabled={loadingMore}
+                variant="secondary"
+                className="px-12 py-4 h-auto text-sm font-bold uppercase tracking-widest shadow-xl hover:scale-105 transition-transform"
+              >
+                {loadingMore ? 'Carregando...' : 'Carregar Mais Artigos'}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -1345,6 +1412,73 @@ const showDiaryNotification = async (message: string) => {
   }
 };
 
+const AIAchievementSuggester = ({ user, entriesCount, completionsCount }: { user: UserProfile, entriesCount: number, completionsCount: number }) => {
+  const [suggestion, setSuggestion] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const { showToast } = useToast();
+
+  const handleSuggest = async () => {
+    setLoading(true);
+    try {
+      const ai = getAI();
+      if (!ai) throw new Error("AI not configured");
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: `Analise as estatísticas deste usuário do Diário da Gratidão e sugira uma "Próxima Conquista Personalizada" desafiadora mas alcançável. 
+        Dados: ${entriesCount} registros, ${user.streak} dias de sequência, ${user.points} pontos, ${completionsCount} missões.
+        Responda em JSON: { "name": "Nome Curto", "desc": "Descrição do desafio", "icon": "Emoji" }`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              desc: { type: Type.STRING },
+              icon: { type: Type.STRING }
+            },
+            required: ["name", "desc", "icon"]
+          }
+        }
+      });
+      setSuggestion(JSON.parse(response.text));
+    } catch (err) {
+      console.error(err);
+      showToast('Erro ao gerar meta.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="mt-8 pt-8 border-t border-slate-800">
+      <div className="flex items-center justify-between mb-4">
+        <h4 className="text-sm font-bold text-text-muted uppercase tracking-widest flex items-center gap-2">
+           <Zap className="w-4 h-4 text-yellow-500" /> Meta Personalizada (IA)
+        </h4>
+        <Button onClick={handleSuggest} disabled={loading} variant="ghost" className="text-xs h-8">
+           {loading ? 'Pensando...' : suggestion ? 'Outra Sugestão' : 'Gerar Minha Próxima Meta'}
+        </Button>
+      </div>
+      
+      {suggestion && (
+        <motion.div 
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="bg-yellow-500/10 border border-yellow-500/20 p-6 rounded-[32px] flex items-center gap-6"
+        >
+          <div className="w-16 h-16 bg-yellow-500/10 rounded-2xl flex items-center justify-center text-4xl shadow-inner">
+            {suggestion.icon}
+          </div>
+          <div className="flex-1">
+            <h5 className="font-bold text-lg text-yellow-500">{suggestion.name}</h5>
+            <p className="text-text-muted text-sm">{suggestion.desc}</p>
+          </div>
+        </motion.div>
+      )}
+    </div>
+  );
+};
+
 const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: { 
   user: UserProfile, 
   onLogout: () => void,
@@ -1358,6 +1492,31 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
   const [loading, setLoading] = useState(false);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [completionsCount, setCompletionsCount] = useState(0);
+  const [entriesCount, setEntriesCount] = useState(0);
+
+  useEffect(() => {
+    const fetchStats = async () => {
+      try {
+        const completionsSnap = await getDocs(collection(db, 'users', user.uid, 'completions'));
+        setCompletionsCount(completionsSnap.size);
+        const entriesSnap = await getDocs(collection(db, 'users', user.uid, 'entries'));
+        setEntriesCount(entriesSnap.size);
+      } catch (err) {
+        console.error('Erro ao buscar estatísticas para conquistas:', err);
+      }
+    };
+    fetchStats();
+  }, [user.uid]);
+
+  const badges = useMemo(() => [
+    { id: '1', name: 'Semente', desc: 'Primeiro registro', icon: '🌱', earned: entriesCount >= 1 },
+    { id: '2', name: 'Constante', desc: '7 dias seguidos', icon: '🔥', earned: user.streak >= 7 },
+    { id: '3', name: 'Mestre', desc: '500+ pontos', icon: '✨', earned: (user.points || 0) >= 500 },
+    { id: '4', name: 'Explorador', desc: '5+ missões', icon: '🏆', earned: completionsCount >= 5 },
+    { id: '5', name: 'Veterano', desc: '30+ registros', icon: '💎', earned: entriesCount >= 30 },
+    { id: '6', name: 'Fiel', desc: '30 dias seguidos', icon: '👑', earned: user.streak >= 30 }
+  ], [entriesCount, user.streak, user.points, completionsCount]);
 
   const handleUpdateName = async () => {
     if (!newName.trim() || newName === user.displayName) {
@@ -1560,6 +1719,60 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
           </div>
         </Card>
 
+        <Card className="p-8 space-y-6">
+          <div className="flex items-center gap-3 text-secondary">
+            <Trophy className="w-6 h-6" />
+            <h3 className="text-xl font-bold uppercase tracking-widest text-sm">Minhas Conquistas</h3>
+          </div>
+          
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            {badges.map(badge => (
+              <div 
+                key={badge.id}
+                className={cn(
+                  "relative p-4 rounded-3xl border-2 flex flex-col items-center text-center gap-2 transition-all group",
+                  badge.earned 
+                    ? "bg-secondary/5 border-secondary/20 grayscale-0" 
+                    : "bg-slate-800/20 border-slate-700/50 grayscale opacity-40 hover:opacity-100 transition-opacity"
+                )}
+              >
+                <div className={cn(
+                  "w-16 h-16 rounded-2xl flex items-center justify-center text-4xl shadow-xl transition-transform group-hover:scale-110",
+                  badge.earned ? "bg-secondary/10" : "bg-slate-800"
+                )}>
+                  {badge.icon}
+                </div>
+                <div>
+                  <div className="font-bold text-sm tracking-tight">{badge.name}</div>
+                  <div className="text-[9px] font-bold text-text-muted uppercase tracking-widest">{badge.desc}</div>
+                </div>
+                {badge.earned && (
+                  <div className="absolute -top-2 -right-2 bg-green-500 text-white rounded-full p-1 shadow-lg border-2 border-bg">
+                    <CheckCircle2 className="w-3 h-3" />
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          
+          <div className="bg-slate-800/30 p-4 rounded-2xl border border-border-theme flex items-center justify-between">
+            <div className="space-y-1">
+              <div className="text-[10px] font-bold text-text-muted uppercase tracking-widest">Score de Conquistas</div>
+              <div className="text-2xl font-black text-secondary">
+                {badges.filter(b => b.earned).length} / {badges.length}
+              </div>
+            </div>
+            <div className="w-32 h-2 bg-slate-800 rounded-full overflow-hidden">
+              <motion.div 
+                initial={{ width: 0 }}
+                animate={{ width: `${(badges.filter(b => b.earned).length / badges.length) * 100}%` }}
+                className="h-full bg-secondary shadow-[0_0_10px_rgba(245,158,11,0.5)]"
+              />
+            </div>
+          </div>
+        </Card>
+
+
         {!isStandalone && (
           <Card className="space-y-4 border-2 border-secondary/20 bg-secondary/5">
             <h3 className="font-bold flex items-center gap-2 text-secondary">
@@ -1625,23 +1838,22 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
   );
 };
 
-// --- Lazy Pages ---
-const LandingPage = lazy(() => Promise.resolve({ default: _LandingPage }));
-const DiaryApp = lazy(() => Promise.resolve({ default: _DiaryApp }));
-const HistoryPage = lazy(() => Promise.resolve({ default: _HistoryPage }));
-const AdminDashboard = lazy(() => Promise.resolve({ default: _AdminDashboard }));
-const ExercisesPage = lazy(() => Promise.resolve({ default: _ExercisesPage }));
-const ArticlesPage = lazy(() => Promise.resolve({ default: _ArticlesPage }));
-const ContactPage = lazy(() => Promise.resolve({ default: _ContactPage }));
-const LegalPage = lazy(() => Promise.resolve({ default: _LegalPage }));
+// --- Content Components ---
+const LandingPage = (props: any) => <_LandingPage {...props} />;
+const DiaryApp = (props: any) => <_DiaryApp {...props} />;
+const HistoryPage = (props: any) => <_HistoryPage {...props} />;
+const AdminDashboard = (props: any) => <_AdminDashboard {...props} />;
+const ExercisesPage = (props: any) => <_ExercisesPage {...props} />;
+const ArticlesPage = (props: any) => <_ArticlesPage {...props} />;
+const ContactPage = (props: any) => <_ContactPage {...props} />;
+const LegalPage = (props: any) => <_LegalPage {...props} />;
 
 const LoadingPage = () => (
-  <div className="min-h-screen flex items-center justify-center bg-bg">
-    <motion.div 
-      animate={{ rotate: 360 }}
-      transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-      className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full"
-    />
+  <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900">
+    <div className="flex flex-col items-center gap-4">
+      <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+      <p className="text-sm font-bold text-primary animate-pulse uppercase tracking-widest">Iniciando...</p>
+    </div>
   </div>
 );
 
@@ -1880,6 +2092,8 @@ const AIInsights = ({ entries }: { entries: Entry[] }) => {
         return doc.body.textContent || "";
       }).join('\n---\n');
 
+      const ai = getAI();
+      if (!ai) throw new Error("AI not configured");
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: `Analise as seguintes entradas de diário de gratidão de um usuário e forneça uma reflexão curta (máximo 300 caracteres), inspiradora e positiva sobre o estado emocional e os temas recorrentes. Seja como um mentor atencioso.\n\nEntradas:\n${recentContent}`,
@@ -1898,7 +2112,7 @@ const AIInsights = ({ entries }: { entries: Entry[] }) => {
     <Card className="border-primary/20 bg-primary/5 space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="font-bold flex items-center gap-2 text-primary">
-          <SparklesIcon className="w-5 h-5" /> Reflexão AI
+          <Sparkles className="w-5 h-5" /> Reflexão AI
         </h3>
         {!reflection && !loading && (
           <Button onClick={generateReflection} variant="secondary" className="px-3 py-1 text-[10px] h-auto">
@@ -2614,12 +2828,15 @@ const _DiaryApp = ({ user, installPrompt, onInstall }: {
 
 const _AdminDashboard = () => {
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState<'posts' | 'missions' | 'exercises' | 'messages'>('posts');
+  const [activeTab, setActiveTab] = useState<'posts' | 'missions' | 'exercises' | 'messages' | 'achievements'>('posts');
   const [posts, setPosts] = useState<Post[]>([]);
   const [missions, setMissions] = useState<Mission[]>([]);
   const [exercises, setExercises] = useState<PracticalExercise[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMorePosts, setLoadingMorePosts] = useState(false);
+  const [lastPostDoc, setLastPostDoc] = useState<any>(null);
+  const [hasMorePosts, setHasMorePosts] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [autoGenerating, setAutoGenerating] = useState(false);
@@ -2627,9 +2844,13 @@ const _AdminDashboard = () => {
   const [autoGeneratingMission, setAutoGeneratingMission] = useState(false);
   const [aiExerciseLoading, setAiExerciseLoading] = useState(false);
   const [autoGeneratingExercise, setAutoGeneratingExercise] = useState(false);
+  const [aiAchievementLoading, setAiAchievementLoading] = useState(false);
+  const [autoGeneratingAchievement, setAutoGeneratingAchievement] = useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiMissionPrompt, setAiMissionPrompt] = useState('Desafio de 7 dias de atos aleatórios de gentileza');
   const [aiExercisePrompt, setAiExercisePrompt] = useState('');
+  const [aiAchievementPrompt, setAiAchievementPrompt] = useState(''); // ANCHOR-ADMIN-DASH
+  const [generatedAchievements, setGeneratedAchievements] = useState<any[]>([]);
   
   const [currentPost, setCurrentPost] = useState<Partial<Post>>({
     title: '',
@@ -2655,12 +2876,44 @@ const _AdminDashboard = () => {
     active: true
   });
 
+  const ADMIN_PAGE_SIZE = 10;
+
+  const fetchPostsAdmin = async (isInitial = false) => {
+    if (isInitial) setLoading(true);
+    else setLoadingMorePosts(true);
+
+    try {
+      const constraints: any[] = [
+        orderBy('timestamp', 'desc'),
+        limit(ADMIN_PAGE_SIZE)
+      ];
+
+      if (!isInitial && lastPostDoc) {
+        constraints.push(startAfter(lastPostDoc));
+      }
+
+      const q = query(collection(db, 'posts'), ...constraints);
+      const snapshot = await getDocs(q);
+      const newPosts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Post));
+
+      if (isInitial) {
+        setPosts(newPosts);
+      } else {
+        setPosts(prev => [...prev, ...newPosts]);
+      }
+
+      setLastPostDoc(snapshot.docs[snapshot.docs.length - 1]);
+      setHasMorePosts(snapshot.docs.length === ADMIN_PAGE_SIZE);
+    } catch (err) {
+      console.error("Erro ao carregar posts admin:", err);
+    } finally {
+      setLoading(false);
+      setLoadingMorePosts(false);
+    }
+  };
+
   useEffect(() => {
-    const qPosts = query(collection(db, 'posts'), orderBy('timestamp', 'desc'));
-    const unsubscribePosts = onSnapshot(qPosts, (snapshot) => {
-      const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Post));
-      setPosts(docs);
-    });
+    fetchPostsAdmin(true);
 
     const qMissions = query(collection(db, 'missions'));
     const unsubscribeMissions = onSnapshot(qMissions, (snapshot) => {
@@ -2682,7 +2935,6 @@ const _AdminDashboard = () => {
     });
 
     return () => {
-      unsubscribePosts();
       unsubscribeMissions();
       unsubscribeExercises();
       unsubscribeMessages();
@@ -2693,6 +2945,8 @@ const _AdminDashboard = () => {
     if (!aiPrompt.trim()) return;
     setAiLoading(true);
     try {
+      const ai = getAI();
+      if (!ai) return;
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: `Gere um artigo completo sobre "${aiPrompt}" para um blog de gratidão e bem-estar.`,
@@ -2731,6 +2985,8 @@ const _AdminDashboard = () => {
   const handleAutoGenerate = async () => {
     setAutoGenerating(true);
     try {
+      const ai = getAI();
+      if (!ai) return;
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: `Gere um artigo completo e criativo para um blog de gratidão e bem-estar. Escolha um tema relevante e inspirador por conta própria.`,
@@ -2758,6 +3014,7 @@ const _AdminDashboard = () => {
       };
 
       await addDoc(collection(db, 'posts'), postData);
+      fetchPostsAdmin(true);
     } catch (err) {
       console.error('Erro no gerador automático:', err);
     } finally {
@@ -2769,6 +3026,8 @@ const _AdminDashboard = () => {
     if (!aiMissionPrompt.trim()) return;
     setAiMissionLoading(true);
     try {
+      const ai = getAI();
+      if (!ai) return;
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: `Gere uma missão de gratidão ou bem-estar baseada no tema: "${aiMissionPrompt}".`,
@@ -2809,6 +3068,8 @@ const _AdminDashboard = () => {
     setAutoGeneratingMission(true);
     try {
       const prompt = "Desafio de 7 dias de atos aleatórios de gentileza";
+      const ai = getAI();
+      if (!ai) return;
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: `Gere uma missão inspiradora baseada no tema: "${prompt}".`,
@@ -2844,6 +3105,8 @@ const _AdminDashboard = () => {
   const handleAutoGenerateMission = async () => {
     setAutoGeneratingMission(true);
     try {
+      const ai = getAI();
+      if (!ai) return;
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: `Crie uma missão criativa e impactante de gratidão ou bem-estar. Escolha o tema por conta própria.`,
@@ -2879,6 +3142,8 @@ const _AdminDashboard = () => {
     if (!aiExercisePrompt.trim()) return;
     setAiExerciseLoading(true);
     try {
+      const ai = getAI();
+      if (!ai) return;
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: `Gere um exercício prático de gratidão baseado no tema: "${aiExercisePrompt}".`,
@@ -2918,6 +3183,8 @@ const _AdminDashboard = () => {
   const handleAutoGenerateExercise = async () => {
     setAutoGeneratingExercise(true);
     try {
+      const ai = getAI();
+      if (!ai) return;
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: `Crie um exercício prático de gratidão criativo e profundo. Escolha o tema por conta própria.`,
@@ -2949,6 +3216,85 @@ const _AdminDashboard = () => {
     }
   };
 
+  const handleGenerateAchievementsAI = async () => {
+    if (!aiAchievementPrompt.trim()) return;
+    setAiAchievementLoading(true);
+    try {
+      const ai = getAI();
+      if (!ai) return;
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: `Como especialista em gamificação e bem-estar, gere 3 novas ideias de "Conquistas" (badges) baseadas no tema: "${aiAchievementPrompt}".
+        Cada conquista deve ser criativa e motivadora.
+        Responda em JSON: { "achievements": [ { "name": "Nome", "desc": "Como ganhar", "icon": "Emoji" } ] }`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              achievements: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    desc: { type: Type.STRING },
+                    icon: { type: Type.STRING }
+                  },
+                  required: ["name", "desc", "icon"]
+                }
+              }
+            },
+            required: ["achievements"]
+          }
+        }
+      });
+      const data = JSON.parse(response.text);
+      setGeneratedAchievements(data.achievements);
+      showToast('Sugestões geradas!', 'success');
+    } catch (err) {
+      console.error('Erro ao sugerir conquistas:', err);
+      showToast('Falha ao gerar sugestões.', 'error');
+    } finally {
+      setAiAchievementLoading(false);
+    }
+  };
+
+  const handleAutoGenerateAchievement = async () => { // ANCHOR-AUTO-GEN
+    setAutoGeneratingAchievement(true);
+    try {
+      const ai = getAI();
+      if (!ai) return;
+      const themes = ["Mindfulness", "Produtividade Consciente", "Gentileza", "Auto-cuidado", "Resiliência", "Foco", "Conexão Social"];
+      const randomTheme = themes[Math.floor(Math.random() * themes.length)];
+      
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: `Como mestre de gamificação, crie 1 conquista sensacional sobre o tema "${randomTheme}".
+        Responda APENAS o JSON: { "name": "Nome", "desc": "Como ganhar", "icon": "Emoji" }`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              desc: { type: Type.STRING },
+              icon: { type: Type.STRING }
+            },
+            required: ["name", "desc", "icon"]
+          }
+        }
+      });
+      const data = JSON.parse(response.text);
+      setGeneratedAchievements([data, ...generatedAchievements]);
+      showToast('Nova conquista sugerida automaticamente!', 'success');
+    } catch (err) {
+      console.error('Erro no gerador automático de conquistas:', err);
+    } finally {
+      setAutoGeneratingAchievement(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentPost.title || !currentPost.content) return;
@@ -2967,18 +3313,22 @@ const _AdminDashboard = () => {
       }
       setIsEditing(false);
       setCurrentPost({ title: '', excerpt: '', content: '', category: 'Ciência', imageUrl: '' });
+      fetchPostsAdmin(true);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'posts');
     }
   };
 
   const handleDelete = async (id: string) => {
+    if (!window.confirm('Tem certeza que deseja excluir?')) return;
     try {
       let coll = 'posts';
       if (activeTab === 'missions') coll = 'missions';
       if (activeTab === 'exercises') coll = 'practical_exercises';
       if (activeTab === 'messages') coll = 'contacts';
       await deleteDoc(doc(db, coll, id));
+      showToast('Item excluído com sucesso!', 'success');
+      if (activeTab === 'posts') fetchPostsAdmin(true);
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `${activeTab}/${id}`);
     }
@@ -3074,6 +3424,15 @@ const _AdminDashboard = () => {
                 {messages.filter(m => !m.read).length}
               </span>
             )}
+          </button>
+          <button 
+            onClick={() => { setActiveTab('achievements'); setIsEditing(false); }}
+            className={cn(
+              "px-6 py-2 rounded-lg text-sm font-bold transition-all",
+              activeTab === 'achievements' ? "bg-secondary text-white shadow-lg" : "text-text-muted hover:text-text"
+            )}
+          >
+            Conquistas (IA)
           </button>
         </div>
 
@@ -3203,22 +3562,48 @@ const _AdminDashboard = () => {
 
           <div className="grid gap-4">
             {posts.map((post) => (
-              <Card key={post.id} className="flex items-center justify-between p-6 border-l-4 border-l-secondary">
-                <div>
-                  <h3 className="text-xl font-bold">{post.title}</h3>
-                  <p className="text-sm text-text-muted">{post.category} • {post.date}</p>
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="ghost" onClick={() => { setCurrentPost(post); setIsEditing(true); }} className="text-secondary hover:bg-secondary/10">
-                    Editar
-                  </Button>
-                  <Button variant="ghost" onClick={() => handleDelete(post.id)} className="text-accent hover:bg-accent/10">
-                    Excluir
-                  </Button>
+              <Card key={post.id} className="p-4 border-l-4 border-l-secondary hover:bg-slate-800/10 transition-colors">
+                <div className="flex flex-col md:flex-row gap-4 items-start md:items-center">
+                  {post.imageUrl && (
+                    <div className="w-full md:w-32 aspect-video md:aspect-square bg-slate-800 rounded-xl overflow-hidden shrink-0 shadow-inner">
+                      <img src={post.imageUrl} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1.5">
+                      <span className="text-[10px] font-black uppercase tracking-tighter px-2 py-0.5 bg-secondary/10 text-secondary rounded-full border border-secondary/20">
+                        {post.category}
+                      </span>
+                      <span className="text-[10px] text-text-muted font-bold tracking-wide">{post.date}</span>
+                    </div>
+                    <h3 className="text-lg font-bold text-text truncate mb-1">{post.title}</h3>
+                    <p className="text-xs text-text-muted line-clamp-2 leading-relaxed italic">{post.excerpt}</p>
+                  </div>
+                  <div className="flex gap-2 w-full md:w-auto shrink-0 md:border-l border-slate-800 md:pl-6">
+                    <Button variant="ghost" onClick={() => { setCurrentPost(post); setIsEditing(true); }} className="flex-1 md:flex-none text-secondary hover:bg-secondary/10 text-xs font-bold uppercase tracking-widest">
+                      Editar
+                    </Button>
+                    <Button variant="ghost" onClick={() => handleDelete(post.id)} className="flex-1 md:flex-none text-accent hover:bg-accent/10 text-xs font-bold uppercase tracking-widest">
+                      Excluir
+                    </Button>
+                  </div>
                 </div>
               </Card>
             ))}
           </div>
+
+          {hasMorePosts && posts.length > 0 && (
+            <div className="flex justify-center pt-8">
+              <Button 
+                onClick={() => fetchPostsAdmin(false)} 
+                disabled={loadingMorePosts}
+                variant="ghost"
+                className="px-8 py-3 text-xs font-bold uppercase tracking-widest text-secondary hover:bg-secondary/5 border border-secondary/20"
+              >
+                {loadingMorePosts ? 'Carregando...' : 'Carregar Mais Artigos'}
+              </Button>
+            </div>
+          )}
         </>
       ) : activeTab === 'missions' ? (
         <>
@@ -3464,6 +3849,82 @@ const _AdminDashboard = () => {
             ))}
           </div>
         </>
+      ) : activeTab === 'achievements' ? (
+        <div className="space-y-8">
+           <Card className="p-8 border-2 border-primary/20 bg-primary/5">
+             <div className="flex items-center gap-4 mb-6">
+               <div className="w-16 h-16 bg-primary/10 rounded-2xl flex items-center justify-center">
+                 <Trophy className="w-8 h-8 text-primary" />
+               </div>
+               <div>
+                 <h2 className="text-2xl font-black">Central de Gamificação IA</h2>
+                 <p className="text-text-muted text-sm">Use o poder da IA para criar novos marcos para todos os usuários.</p>
+               </div>
+             </div>
+             
+              <div className="grid md:grid-cols-2 gap-8">
+                <Card className="p-6 bg-secondary/5 border-secondary/20 flex flex-col justify-between">
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-3 text-secondary">
+                      <Sparkles className="w-6 h-6" />
+                      <h3 id="ANCHOR-FINAL-HEADER" className="font-bold uppercase tracking-widest text-sm text-secondary">Gerador Assistido (IA-Final)</h3>
+                    <div id="DIV-ANCHOR-UNDER-H3"></div>
+                    </div>
+                 <textarea 
+                   value={aiAchievementPrompt}
+                   onChange={(e) => setAiAchievementPrompt(e.target.value)}
+                   placeholder="Ex: Conquistas para quem escreve sobre natureza ou meditação..."
+                   className="w-full bg-slate-900 border-2 border-slate-800 rounded-2xl px-6 py-4 h-32 outline-none focus:border-primary transition-all text-sm"
+                 />
+                 <Button 
+                   onClick={handleGenerateAchievementsAI} 
+                   disabled={aiAchievementLoading || !aiAchievementPrompt.trim()}
+                   className="w-full h-12 gap-2"
+                 >
+                   {aiAchievementLoading ? (
+                     <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}>
+                       <Sparkles className="w-4 h-4" />
+                     </motion.div>
+                   ) : (
+                     <><Sparkles className="w-4 h-4" /> Gerar Novas Sugestões</>
+                   )}
+                 </Button>
+               </div>
+               
+               <div className={cn(
+                 "rounded-2xl border-2 border-dashed transition-all overflow-hidden",
+                 generatedAchievements.length > 0 ? "border-primary/20 bg-primary/5" : "border-slate-800 bg-slate-900/30 flex items-center justify-center"
+               )}>
+                 {generatedAchievements.length > 0 ? (
+                   <div className="p-6 space-y-4 max-h-[400px] overflow-y-auto w-full">
+                     <h4 className="text-xs font-black uppercase tracking-widest text-primary mb-4">Sugestões (Top 3)</h4>
+                     {generatedAchievements.map((ach, idx) => (
+                       <motion.div 
+                         key={idx}
+                         initial={{ opacity: 0, x: 20 }}
+                         animate={{ opacity: 1, x: 0 }}
+                         transition={{ delay: idx * 0.1 }}
+                         className="bg-slate-900 p-4 rounded-xl border border-slate-800 flex items-center gap-4 group w-full text-left"
+                       >
+                         <div className="text-3xl grayscale group-hover:grayscale-0 transition-all">{ach.icon}</div>
+                         <div>
+                           <div className="font-bold text-sm text-text">{ach.name}</div>
+                           <div className="text-[10px] text-text-muted leading-tight">{ach.desc}</div>
+                         </div>
+                       </motion.div>
+                     ))}
+                   </div>
+                 ) : (
+                   <div className="p-8 text-center text-text-muted">
+                      <Zap className="w-12 h-12 mx-auto mb-4 opacity-20" />
+                      <p className="font-medium text-sm">As sugestões da IA aparecerão aqui.</p>
+                      <p className="text-[10px] mt-2 italic">Descreva um tema no campo à esquerda.</p>
+                   </div>
+                 )}
+               </div>
+             </div>
+          </Card>
+        </div>
       ) : (
         <div className="space-y-6">
           <div className="flex items-center justify-between">
@@ -3567,48 +4028,59 @@ export default function App() {
     };
     testConnection();
 
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+    let unsubscribeUser: (() => void) | null = null;
+    const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      if (unsubscribeUser) {
+        unsubscribeUser();
+        unsubscribeUser = null;
+      }
+
       if (firebaseUser) {
-        // Use onSnapshot for real-time user profile updates (including points)
         const userRef = doc(db, 'users', firebaseUser.uid);
-        const unsubscribeUser = onSnapshot(userRef, async (docSnap) => {
+        unsubscribeUser = onSnapshot(userRef, async (docSnap) => {
           const isAdminEmail = firebaseUser.email === "edvaniothomas925@gmail.com";
           
-          if (docSnap.exists()) {
-            const userData = docSnap.data() as UserProfile;
-            if (isAdminEmail && userData.role !== 'admin') {
-              const updatedUser = { ...userData, role: 'admin' };
-              await setDoc(userRef, updatedUser);
-              setUser(updatedUser);
+          try {
+            if (docSnap.exists()) {
+              const userData = docSnap.data() as UserProfile;
+              if (isAdminEmail && userData.role !== 'admin') {
+                const updatedUser = { ...userData, role: 'admin' };
+                await setDoc(userRef, updatedUser);
+                setUser(updatedUser);
+              } else {
+                setUser(userData);
+              }
             } else {
-              setUser(userData);
+              const newUser = {
+                uid: firebaseUser.uid,
+                displayName: firebaseUser.displayName || 'Usuário',
+                avatarUrl: firebaseUser.photoURL || null,
+                streak: 0,
+                points: 0,
+                lastEntryDate: null,
+                role: isAdminEmail ? 'admin' : 'user'
+              };
+              await setDoc(userRef, newUser);
+              setUser(newUser);
             }
-          } else {
-            const newUser = {
-              uid: firebaseUser.uid,
-              displayName: firebaseUser.displayName || 'Usuário',
-              avatarUrl: firebaseUser.photoURL || null,
-              streak: 0,
-              points: 0,
-              lastEntryDate: null,
-              role: isAdminEmail ? 'admin' : 'user'
-            };
-            await setDoc(userRef, newUser);
-            setUser(newUser);
+          } catch (err) {
+            console.error('Error in user profile sync:', err);
+          } finally {
+            setLoading(false);
           }
-          setLoading(false);
         }, (err) => {
-          handleFirestoreError(err, OperationType.GET, `users/${firebaseUser.uid}`);
+          console.error('Firestore onSnapshot error:', err);
           setLoading(false);
         });
-        return () => unsubscribeUser();
       } else {
         setUser(null);
         setLoading(false);
       }
     });
+
     return () => {
-      unsubscribe();
+      unsubscribeAuth();
+      if (unsubscribeUser) unsubscribeUser();
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     };
   }, []);
@@ -3647,17 +4119,7 @@ export default function App() {
   const handleLogout = () => auth.signOut();
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <motion.div
-          animate={{ scale: [1, 1.1, 1] }}
-          transition={{ repeat: Infinity, duration: 1.5 }}
-          className="text-indigo-600"
-        >
-          <Heart className="w-12 h-12 fill-current" />
-        </motion.div>
-      </div>
-    );
+    return <LoadingPage />;
   }
 
   return (
@@ -3790,8 +4252,7 @@ export default function App() {
         </nav>
 
         <main className="max-w-6xl mx-auto">
-          <Suspense fallback={<LoadingPage />}>
-            <Routes>
+          <Routes>
               <Route path="/" element={<LandingPage />} />
               <Route 
                 path="/app" 
@@ -3864,7 +4325,6 @@ export default function App() {
               />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
-          </Suspense>
         </main>
 
         {/* Footer */}

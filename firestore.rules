@@ -124,8 +124,7 @@ service cloud.firestore {
       allow update: if (isOwner(userId) && incoming().role == existing().role && isValidUser(incoming())) || isAdmin();
 
       match /entries/{entryId} {
-        allow get: if isOwner(userId) || isAdmin();
-        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow get, list: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && isValidEntry(incoming()) && isValidId(entryId);
         allow update: if isOwner(userId) && isValidEntry(incoming());
         allow delete: if isOwner(userId) || isAdmin();
