@@ -1191,8 +1191,50 @@ const PostModal = ({ post, onClose, user }: { post: Post; onClose: () => void; u
   );
 };
 
+const STATIC_POSTS: Post[] = [
+  {
+    id: 'static-1',
+    title: 'A Ciência da Gratidão: Como seu cérebro muda com a prática',
+    excerpt: 'Descubra como a neurociência explica os benefícios psicológicos e físicos de praticar a gratidão diariamente.',
+    category: 'Ciência',
+    date: '30 de Abril, 2026',
+    timestamp: Date.now(),
+    content: `
+A gratidão não é apenas um sentimento passageiro; é um estado de espírito que, quando praticado regularmente, pode alterar fisicamente a estrutura do seu cérebro. Estudos realizados por neurocientistas em universidades como a UCLA e a UC Berkeley demonstraram que a prática da gratidão ativa o córtex pré-frontal medial e a amígdala.
+
+**O Ciclo da Dopamina**
+Quando expressamos gratidão, nosso cérebro libera dopamina e serotonina, os dois neurotransmissores cruciais responsáveis por nossas emoções. Eles nos fazem sentir bem. Ao praticar a gratidão todos os dias, podemos ajudar esses caminhos neurais a se fortalecerem e, eventualmente, criar um estado de espírito positivo e grato dentro de nós.
+
+**Benefícios a Longo Prazo**
+- **Redução do Estresse:** A gratidão reduz a produção de cortisol, o hormônio do estresse.
+- **Melhora do Sono:** Praticar gratidão antes de dormir acalma o sistema nervoso.
+- **Relacionamentos Melhores:** Ser grato pelas pessoas ao nosso redor fortalece os vínculos sociais.
+
+No Diário da Gratidão, facilitamos esse processo fornecendo uma plataforma simples e envolvente para você registrar esses momentos.`
+  },
+  {
+    id: 'static-2',
+    title: '5 Exercícios práticos de gratidão para começar hoje',
+    excerpt: 'Dicas simples e eficazes para incorporar a gratidão na sua rotina diária sem gastar muito tempo.',
+    category: 'Guia',
+    date: '29 de Abril, 2026',
+    timestamp: Date.now() - 86400000,
+    content: `
+Começar um hábito pode ser desafiador. Aqui estão cinco exercícios que você pode começar a fazer agora mesmo, usando nosso aplicativo:
+
+1. **O Diário das Três Bênçãos:** Todas as noites, escreva três coisas que correram bem hoje e por que elas aconteceram.
+2. **A Visita de Gratidão:** Pense em alguém que foi gentil com você, mas a quem você nunca agradeceu devidamente. Escreva uma mensagem para essa pessoa.
+3. **Potes de Gratidão:** Use nossa Central de Gamificação para ganhar medalhas virtuais ao completar semanas de registros.
+4. **Respire com Gratidão:** Durante o dia, pare por um minuto, respire fundo e pense em uma coisa pela qual você é grato naquele momento.
+5. **Afirmações Positivas:** Transforme seus pensamentos negativos em positivos através da escrita consciente.
+
+Lembre-se: a consistência é a chave. Não precisa ser um evento grandioso; o café da manhã saboroso ou o sorriso de um estranho já são motivos suficientes.`
+  }
+];
+
 const _ArticlesPage = ({ user }: { user: UserProfile | null }) => {
   const [posts, setPosts] = useState<Post[]>([]);
+  const [dbPosts, setDbPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
@@ -1225,10 +1267,17 @@ const _ArticlesPage = ({ user }: { user: UserProfile | null }) => {
       
       const newPosts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Post));
       
+      let allPosts = isInitial ? [...STATIC_POSTS, ...newPosts] : newPosts;
+      
+      // Filtro local simples para posts estáticos
+      if (filter !== 'Tudo') {
+        allPosts = allPosts.filter(p => p.category === filter || p.category === 'Tudo');
+      }
+
       if (isInitial) {
-        setPosts(newPosts);
+        setPosts(allPosts);
       } else {
-        setPosts(prev => [...prev, ...newPosts]);
+        setPosts(prev => [...prev, ...allPosts]);
       }
 
       const lastVisible = snapshot.docs[snapshot.docs.length - 1];
@@ -1719,60 +1768,6 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
           </div>
         </Card>
 
-        <Card className="p-8 space-y-6">
-          <div className="flex items-center gap-3 text-secondary">
-            <Trophy className="w-6 h-6" />
-            <h3 className="text-xl font-bold uppercase tracking-widest text-sm">Minhas Conquistas</h3>
-          </div>
-          
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-            {badges.map(badge => (
-              <div 
-                key={badge.id}
-                className={cn(
-                  "relative p-4 rounded-3xl border-2 flex flex-col items-center text-center gap-2 transition-all group",
-                  badge.earned 
-                    ? "bg-secondary/5 border-secondary/20 grayscale-0" 
-                    : "bg-slate-800/20 border-slate-700/50 grayscale opacity-40 hover:opacity-100 transition-opacity"
-                )}
-              >
-                <div className={cn(
-                  "w-16 h-16 rounded-2xl flex items-center justify-center text-4xl shadow-xl transition-transform group-hover:scale-110",
-                  badge.earned ? "bg-secondary/10" : "bg-slate-800"
-                )}>
-                  {badge.icon}
-                </div>
-                <div>
-                  <div className="font-bold text-sm tracking-tight">{badge.name}</div>
-                  <div className="text-[9px] font-bold text-text-muted uppercase tracking-widest">{badge.desc}</div>
-                </div>
-                {badge.earned && (
-                  <div className="absolute -top-2 -right-2 bg-green-500 text-white rounded-full p-1 shadow-lg border-2 border-bg">
-                    <CheckCircle2 className="w-3 h-3" />
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-          
-          <div className="bg-slate-800/30 p-4 rounded-2xl border border-border-theme flex items-center justify-between">
-            <div className="space-y-1">
-              <div className="text-[10px] font-bold text-text-muted uppercase tracking-widest">Score de Conquistas</div>
-              <div className="text-2xl font-black text-secondary">
-                {badges.filter(b => b.earned).length} / {badges.length}
-              </div>
-            </div>
-            <div className="w-32 h-2 bg-slate-800 rounded-full overflow-hidden">
-              <motion.div 
-                initial={{ width: 0 }}
-                animate={{ width: `${(badges.filter(b => b.earned).length / badges.length) * 100}%` }}
-                className="h-full bg-secondary shadow-[0_0_10px_rgba(245,158,11,0.5)]"
-              />
-            </div>
-          </div>
-        </Card>
-
-
         {!isStandalone && (
           <Card className="space-y-4 border-2 border-secondary/20 bg-secondary/5">
             <h3 className="font-bold flex items-center gap-2 text-secondary">
@@ -2146,7 +2141,7 @@ const _LandingPage = () => {
     const q = query(collection(db, 'posts'), orderBy('timestamp', 'desc'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Post));
-      setPosts(docs);
+      setPosts([...STATIC_POSTS, ...docs]);
     });
     return () => unsubscribe();
   }, []);
@@ -2247,6 +2242,83 @@ const _LandingPage = () => {
         </FadeIn>
       </section>
 
+      {/* Benefits Section (High Value Content for AdSense) */}
+      <section className="max-w-6xl mx-auto px-4 py-16 space-y-12">
+        <div className="text-center space-y-4">
+          <h2 className="text-3xl md:text-5xl font-extrabold">A Ciência por trás da Gratidão</h2>
+          <p className="text-text-muted max-w-3xl mx-auto">
+            Não é apenas uma sensação; é neurociência. Estudos mostram que a prática regular da gratidão pode reprogramar seu cérebro para a felicidade.
+          </p>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-12 items-center">
+          <div className="space-y-6">
+            <div className="flex gap-4 p-6 bg-primary/5 rounded-2xl border border-primary/10">
+              <div className="w-12 h-12 bg-primary rounded-xl flex items-center justify-center text-white shrink-0">
+                <Zap className="w-6 h-6" />
+              </div>
+              <div className="space-y-2">
+                <h4 className="font-bold text-lg">Aumento da Dopamina e Serotonina</h4>
+                <p className="text-sm text-text-muted">Quando você sente gratidão, seu cérebro libera esses neurotransmissores essenciais, melhorando seu humor naturalmente.</p>
+              </div>
+            </div>
+
+            <div className="flex gap-4 p-6 bg-secondary/5 rounded-2xl border border-secondary/10">
+              <div className="w-12 h-12 bg-secondary rounded-xl flex items-center justify-center text-white shrink-0">
+                <Heart className="w-6 h-6" />
+              </div>
+              <div className="space-y-2">
+                <h4 className="font-bold text-lg">Redução do Cortisol (Estresse)</h4>
+                <p className="text-sm text-text-muted">Pesquisadores da UC Davis descobriram que pessoas que praticam gratidão regularmente apresentam níveis de cortisol significativamente menores.</p>
+              </div>
+            </div>
+
+            <div className="flex gap-4 p-6 bg-accent/5 rounded-2xl border border-accent/10">
+              <div className="w-12 h-12 bg-accent rounded-xl flex items-center justify-center text-white shrink-0">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <div className="space-y-2">
+                <h4 className="font-bold text-lg">Melhora na Qualidade do Sono</h4>
+                <p className="text-sm text-text-muted">Escrever em um diário de gratidão antes de dormir ajuda a diminuir pensamentos negativos e melhora a duração e profundidade do sono.</p>
+              </div>
+            </div>
+          </div>
+          
+          <div className="bg-slate-900/50 p-8 rounded-[40px] border border-slate-800 space-y-6 relative overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary via-secondary to-accent" />
+            <h3 className="text-2xl font-bold italic font-serif">"A gratidão é o multiplicador da vida."</h3>
+            <p className="text-text-muted leading-relaxed">
+              O Diário da Gratidão foi construído com base nesses pilares científicos. Nossa missão é fornecer as ferramentas para que você possa implementar essa prática transformadora de forma consistente e duradoura.
+            </p>
+            <div className="pt-4 flex items-center gap-4">
+              <div className="w-10 h-10 rounded-full bg-slate-800 border border-slate-700" />
+              <div>
+                <div className="font-bold text-sm">Equipe Diário da Gratidão</div>
+                <div className="text-[10px] uppercase text-text-muted tracking-widest">Especialistas em Bem-Estar</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ Section */}
+      <section className="max-w-4xl mx-auto px-4 py-20 divide-y divide-slate-800">
+        <h2 className="text-3xl font-extrabold mb-12 text-center">Perguntas Frequentes</h2>
+        {[
+          { q: 'Como o diário de gratidão me ajuda?', a: 'O diário ajuda a focar nas experiências positivas que já temos, diminuindo a ansiedade e aumentando a resiliência emocional através da repetição de pensamentos positivos.' },
+          { q: 'Quanto tempo devo dedicar por dia?', a: 'Apenas 5 minutos são suficientes. A consistência é mais importante do que a quantidade de tempo. Recomendamos registrar 3 coisas pelas quais você é grato todos os dias.' },
+          { q: 'O site é realmente gratuito?', a: 'Sim! Nosso objetivo é democratizar o acesso a ferramentas de saúde mental. Mantemos o site através de anúncios discretos e doações.' },
+          { q: 'Meus dados estão seguros?', a: 'Sim, seguimos as melhores práticas de privacidade (LGPD). Seus registros pessoais são criptografados e você tem total controle sobre eles.' }
+        ].map((item, i) => (
+          <div key={i} className="py-6 space-y-2">
+            <h4 className="text-lg font-bold text-primary flex items-center gap-2">
+              <Plus className="w-4 h-4" /> {item.q}
+            </h4>
+            <p className="text-text-muted pl-6">{item.a}</p>
+          </div>
+        ))}
+      </section>
+
       {/* Final CTA */}
       <FadeIn>
         <section className="px-4 max-w-4xl mx-auto text-center py-20 bg-secondary/5 rounded-[40px] border-2 border-secondary/10">
@@ -2316,9 +2388,15 @@ const LoginPage = ({ onLogin }: { onLogin: (email: string, password: string, isS
             </div>
             <h2 className="text-2xl font-bold">{isSignUp ? 'Criar Nova Conta' : 'Bem-vindo de Volta'}</h2>
             <p className="text-text-muted">
-              {isSignUp ? 'Comece sua jornada de gratidão hoje.' : 'Continue registrando seus momentos.'}
+              {isSignUp ? 'Comece sua jornada de gratidão hoje e mude sua perspectiva.' : 'Continue registrando seus momentos e fortalecendo sua mente.'}
             </p>
           </div>
+
+          {!isSignUp && (
+            <div className="bg-primary/5 p-4 rounded-xl border border-primary/10 text-[10px] text-primary font-bold uppercase tracking-widest text-center">
+              Dica: Praticar gratidão por 21 dias seguidos cria um hábito transformador.
+            </div>
+          )}
 
           <div className="space-y-4">
             {isSignUp && (
@@ -2402,6 +2480,24 @@ const LoginPage = ({ onLogin }: { onLogin: (email: string, password: string, isS
             </div>
           </div>
         </Card>
+
+        <div className="mt-12 grid grid-cols-2 gap-4 text-center pb-20">
+          <div className="p-4 space-y-2 bg-slate-800/20 rounded-2xl border border-slate-700/50">
+            <CheckCircle2 className="w-5 h-5 mx-auto text-secondary" />
+            <h4 className="text-xs font-bold uppercase tracking-widest text-text">Prática Simples</h4>
+            <p className="text-[10px] text-text-muted">Interface limpa para focar no que importa todos os dias.</p>
+          </div>
+          <div className="p-4 space-y-2 bg-slate-800/20 rounded-2xl border border-slate-700/50">
+            <Lock className="w-5 h-5 mx-auto text-secondary" />
+            <h4 className="text-xs font-bold uppercase tracking-widest text-text">Privacidade Total</h4>
+            <p className="text-[10px] text-text-muted">Seus registros são pessoais, criptografados e só seus.</p>
+          </div>
+          <div className="p-4 space-y-2 bg-slate-800/20 rounded-2xl border border-slate-700/50 col-span-2">
+            <Sparkles className="w-5 h-5 mx-auto text-primary" />
+            <h4 className="text-xs font-bold uppercase tracking-widest text-text">Bem-Estar Comprovado</h4>
+            <p className="text-[10px] text-text-muted">A gratidão reduz o estresse e aumenta a satisfação com a vida.</p>
+          </div>
+        </div>
       </motion.div>
     </div>
   );
@@ -2851,6 +2947,7 @@ const _AdminDashboard = () => {
   const [aiExercisePrompt, setAiExercisePrompt] = useState('');
   const [aiAchievementPrompt, setAiAchievementPrompt] = useState(''); // ANCHOR-ADMIN-DASH
   const [generatedAchievements, setGeneratedAchievements] = useState<any[]>([]);
+  const [globalAchievements, setGlobalAchievements] = useState<any[]>([]);
   
   const [currentPost, setCurrentPost] = useState<Partial<Post>>({
     title: '',
@@ -2934,10 +3031,17 @@ const _AdminDashboard = () => {
       setLoading(false);
     });
 
+    const qGlobalAchievements = query(collection(db, 'global_achievements'), orderBy('timestamp', 'desc'));
+    const unsubscribeGlobalAchievements = onSnapshot(qGlobalAchievements, (snapshot) => {
+      const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
+      setGlobalAchievements(docs);
+    });
+
     return () => {
       unsubscribeMissions();
       unsubscribeExercises();
       unsubscribeMessages();
+      unsubscribeGlobalAchievements();
     };
   }, []);
 
@@ -3265,13 +3369,14 @@ const _AdminDashboard = () => {
     try {
       const ai = getAI();
       if (!ai) return;
-      const themes = ["Mindfulness", "Produtividade Consciente", "Gentileza", "Auto-cuidado", "Resiliência", "Foco", "Conexão Social"];
+      const themes = ["Mindfulness", "Produtividade Consciente", "Gentileza", "Auto-cuidado", "Resiliência", "Foco", "Conexão Social", "Aprendizado Contínuo", "Equilíbrio Vida-Trabalho"];
       const randomTheme = themes[Math.floor(Math.random() * themes.length)];
       
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: `Como mestre de gamificação, crie 1 conquista sensacional sobre o tema "${randomTheme}".
-        Responda APENAS o JSON: { "name": "Nome", "desc": "Como ganhar", "icon": "Emoji" }`,
+        O nome deve ser curto e impactante. O ícone deve ser um Emoji condizente.
+        Responda APENAS o JSON: { "name": "Nome", "desc": "Critério para ganhar", "icon": "Emoji" }`,
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -3285,13 +3390,44 @@ const _AdminDashboard = () => {
           }
         }
       });
+      
       const data = JSON.parse(response.text);
-      setGeneratedAchievements([data, ...generatedAchievements]);
-      showToast('Nova conquista sugerida automaticamente!', 'success');
+      await addDoc(collection(db, 'global_achievements'), {
+        ...data,
+        timestamp: Date.now(),
+        active: true
+      });
+      
+      showToast('Nova medalha global criada com sucesso!', 'success');
     } catch (err) {
       console.error('Erro no gerador automático de conquistas:', err);
+      showToast('Erro ao criar medalha autônoma.', 'error');
     } finally {
       setAutoGeneratingAchievement(false);
+    }
+  };
+
+  const handleSaveAchievement = async (ach: any) => {
+    try {
+      await addDoc(collection(db, 'global_achievements'), {
+        ...ach,
+        timestamp: Date.now(),
+        active: true
+      });
+      showToast('Medalha ativada com sucesso!', 'success');
+      setGeneratedAchievements(prev => prev.filter(a => a.name !== ach.name));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'global_achievements');
+    }
+  };
+
+  const handleDeleteAchievement = async (id: string) => {
+    if (!window.confirm('Excluir esta medalha definitivamente?')) return;
+    try {
+      await deleteDoc(doc(db, 'global_achievements', id));
+      showToast('Medalha excluída!', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `global_achievements/${id}`);
     }
   };
 
@@ -3857,8 +3993,8 @@ const _AdminDashboard = () => {
                  <Trophy className="w-8 h-8 text-primary" />
                </div>
                <div>
-                 <h2 className="text-2xl font-black">Central de Gamificação IA</h2>
-                 <p className="text-text-muted text-sm">Use o poder da IA para criar novos marcos para todos os usuários.</p>
+                 <h2 className="text-2xl font-black text-text">Central de Gamificação IA</h2>
+                 <p className="text-text-muted text-sm">Crie novos marcos e medalhas globais para o sistema.</p>
                </div>
              </div>
              
@@ -3867,63 +4003,132 @@ const _AdminDashboard = () => {
                   <div className="space-y-4">
                     <div className="flex items-center gap-3 text-secondary">
                       <Sparkles className="w-6 h-6" />
-                      <h3 id="ANCHOR-FINAL-HEADER" className="font-bold uppercase tracking-widest text-sm text-secondary">Gerador Assistido (IA-Final)</h3>
-                    <div id="DIV-ANCHOR-UNDER-H3"></div>
+                      <h3 className="font-bold uppercase tracking-widest text-sm">Gerador Assistido</h3>
                     </div>
-                 <textarea 
-                   value={aiAchievementPrompt}
-                   onChange={(e) => setAiAchievementPrompt(e.target.value)}
-                   placeholder="Ex: Conquistas para quem escreve sobre natureza ou meditação..."
-                   className="w-full bg-slate-900 border-2 border-slate-800 rounded-2xl px-6 py-4 h-32 outline-none focus:border-primary transition-all text-sm"
-                 />
-                 <Button 
-                   onClick={handleGenerateAchievementsAI} 
-                   disabled={aiAchievementLoading || !aiAchievementPrompt.trim()}
-                   className="w-full h-12 gap-2"
-                 >
-                   {aiAchievementLoading ? (
-                     <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}>
-                       <Sparkles className="w-4 h-4" />
-                     </motion.div>
-                   ) : (
-                     <><Sparkles className="w-4 h-4" /> Gerar Novas Sugestões</>
-                   )}
-                 </Button>
-               </div>
-               
+                    <p className="text-xs text-text-muted">Descreva um tema e a IA sugere novas medalhas.</p>
+                    <textarea 
+                      value={aiAchievementPrompt}
+                      onChange={(e) => setAiAchievementPrompt(e.target.value)}
+                      placeholder="Ex: Práticas de meditação..."
+                      className="w-full bg-slate-900 border-2 border-slate-800 rounded-xl px-4 py-3 h-24 mb-4 text-sm focus:border-secondary outline-none transition-all"
+                    />
+                  </div>
+                  <Button 
+                    onClick={handleGenerateAchievementsAI} 
+                    disabled={aiAchievementLoading || !aiAchievementPrompt.trim()}
+                    className="w-full h-12 gap-2"
+                  >
+                    {aiAchievementLoading ? (
+                      <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}>
+                        <Sparkles className="w-4 h-4" />
+                      </motion.div>
+                    ) : (
+                      <><Sparkles className="w-4 h-4" /> Gerar Sugestões</>
+                    )}
+                  </Button>
+                </Card>
+
+                <Card className="p-6 bg-primary/5 border-primary/20 flex flex-col justify-between">
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-3 text-primary">
+                      <Zap className="w-6 h-6" />
+                      <h3 className="font-bold uppercase tracking-widest text-sm">Gerador 1-Clique</h3>
+                    </div>
+                    <p className="text-xs text-text-muted">A IA cria tudo instantaneamente (Modo Turbo).</p>
+                    <div className="h-24 flex items-center justify-center border-2 border-dashed border-slate-800 rounded-xl text-[10px] uppercase font-bold text-text-muted mb-4">
+                      IA Autônoma Ativa
+                    </div>
+                  </div>
+                  <Button onClick={handleAutoGenerateAchievement} disabled={autoGeneratingAchievement} className="w-full h-12 bg-primary font-bold">
+                    {autoGeneratingAchievement ? "Gerando..." : "Criar Agora"}
+                  </Button>
+                </Card>
+              </div>
+
                <div className={cn(
-                 "rounded-2xl border-2 border-dashed transition-all overflow-hidden",
-                 generatedAchievements.length > 0 ? "border-primary/20 bg-primary/5" : "border-slate-800 bg-slate-900/30 flex items-center justify-center"
-               )}>
-                 {generatedAchievements.length > 0 ? (
-                   <div className="p-6 space-y-4 max-h-[400px] overflow-y-auto w-full">
-                     <h4 className="text-xs font-black uppercase tracking-widest text-primary mb-4">Sugestões (Top 3)</h4>
-                     {generatedAchievements.map((ach, idx) => (
-                       <motion.div 
-                         key={idx}
-                         initial={{ opacity: 0, x: 20 }}
-                         animate={{ opacity: 1, x: 0 }}
-                         transition={{ delay: idx * 0.1 }}
-                         className="bg-slate-900 p-4 rounded-xl border border-slate-800 flex items-center gap-4 group w-full text-left"
-                       >
-                         <div className="text-3xl grayscale group-hover:grayscale-0 transition-all">{ach.icon}</div>
-                         <div>
-                           <div className="font-bold text-sm text-text">{ach.name}</div>
-                           <div className="text-[10px] text-text-muted leading-tight">{ach.desc}</div>
-                         </div>
-                       </motion.div>
-                     ))}
-                   </div>
-                 ) : (
-                   <div className="p-8 text-center text-text-muted">
-                      <Zap className="w-12 h-12 mx-auto mb-4 opacity-20" />
-                      <p className="font-medium text-sm">As sugestões da IA aparecerão aqui.</p>
-                      <p className="text-[10px] mt-2 italic">Descreva um tema no campo à esquerda.</p>
-                   </div>
-                 )}
-               </div>
-             </div>
-          </Card>
+                  "rounded-2xl border-2 border-dashed transition-all overflow-hidden mt-8",
+                  generatedAchievements.length > 0 ? "border-primary/20 bg-primary/5" : "border-slate-800 bg-slate-900/30 flex items-center justify-center min-h-[160px]"
+                )}>
+                  {generatedAchievements.length > 0 ? (
+                    <div className="p-6 space-y-4 max-h-[400px] overflow-y-auto w-full">
+                      <div className="flex items-center justify-between mb-4">
+                        <h4 className="text-xs font-black uppercase tracking-widest text-primary">Sugestões (Conquistas)</h4>
+                        <Button variant="ghost" className="text-[10px] h-auto py-1 opacity-50 hover:opacity-100" onClick={() => setGeneratedAchievements([])}>Limpar</Button>
+                      </div>
+                      {generatedAchievements.map((ach, idx) => (
+                        <motion.div 
+                          key={idx}
+                          initial={{ opacity: 0, x: 20 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: idx * 0.1 }}
+                          className="bg-slate-900 p-4 rounded-xl border border-slate-800 flex items-center gap-4 group w-full text-left"
+                        >
+                          <div className="text-3xl grayscale group-hover:grayscale-0 transition-all">{ach.icon}</div>
+                          <div className="flex-1">
+                            <div className="font-bold text-sm text-text">{ach.name}</div>
+                            <div className="text-[10px] text-text-muted leading-tight">{ach.desc}</div>
+                          </div>
+                          <Button 
+                            variant="secondary" 
+                            className="bg-primary/10 border-primary/20 hover:bg-primary hover:text-white"
+                            onClick={() => handleSaveAchievement(ach)}
+                          >
+                            <Plus className="w-4 h-4 mr-2" /> Ativar
+                          </Button>
+                        </motion.div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="p-12 text-center text-text-muted">
+                       <Zap className="w-12 h-12 mx-auto mb-4 opacity-20" />
+                       <p className="font-medium text-sm text-text/40">Sugestões de IA aparecerão aqui.</p>
+                    </div>
+                  )}
+                </div>
+
+                {globalAchievements.length > 0 && (
+                  <div className="mt-12 space-y-6">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-lg font-bold flex items-center gap-2">
+                        <Trophy className="w-5 h-5 text-accent" /> Medalhas do Sistema
+                      </h3>
+                      <div className="text-xs font-bold text-text-muted uppercase tracking-widest">
+                        Total: {globalAchievements.length}
+                      </div>
+                    </div>
+                    
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {globalAchievements.map((ach) => (
+                        <motion.div 
+                          key={ach.id}
+                          layout
+                          initial={{ opacity: 0, scale: 0.9 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          className="bg-slate-800/40 border border-slate-700/50 p-5 rounded-2xl relative group overflow-hidden"
+                        >
+                          <div className="absolute top-0 right-0 p-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <Button 
+                              variant="ghost" 
+                              className="text-red-400 hover:bg-red-400/10 h-8 w-8 !p-0 flex items-center justify-center"
+                              onClick={() => handleDeleteAchievement(ach.id)}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </div>
+                          
+                          <div className="flex items-center gap-4">
+                            <div className="text-4xl">{ach.icon}</div>
+                            <div>
+                              <div className="font-bold text-sm text-text">{ach.name}</div>
+                              <div className="text-[10px] text-text-muted leading-tight mt-1">{ach.desc}</div>
+                            </div>
+                          </div>
+                        </motion.div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+           </Card>
         </div>
       ) : (
         <div className="space-y-6">
@@ -4276,13 +4481,30 @@ export default function App() {
                   <LegalPage 
                     title="Termos de Uso" 
                     content={
-                      <>
-                        <p>Ao acessar o Diário da Gratidão, você concorda em cumprir estes termos de serviço, todas as leis e regulamentos aplicáveis.</p>
-                        <h3 className="font-bold text-text pt-4">1. Uso da Licença</h3>
-                        <p>É concedida permissão para baixar temporariamente uma cópia dos materiais no site apenas para visualização transitória pessoal e não comercial.</p>
-                        <h3 className="font-bold text-text pt-4">2. Isenção de Responsabilidade</h3>
-                        <p>Os materiais no site do Diário da Gratidão são fornecidos 'como estão'. Não oferecemos garantias, expressas ou implícitas.</p>
-                      </>
+                      <div className="space-y-6">
+                        <section>
+                          <h3 className="font-bold text-text text-lg">1. Aceitação dos Termos</h3>
+                          <p>Ao acessar e instalar o aplicativo Diário da Gratidão (doravante denominado "Serviço"), você concorda em cumprir estes Termos de Uso, todas as leis e regulamentos aplicáveis e concorda que é responsável pelo cumprimento de todas as leis locais aplicáveis. Se você não concordar com algum destes termos, está proibido de usar ou acessar este Serviço.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-text text-lg">2. Licença de Uso</h3>
+                          <p>É concedida permissão para baixar temporariamente uma cópia dos materiais (informações ou software) no site Diário da Gratidão, apenas para visualização transitória pessoal e não comercial. Esta é a concessão de uma licença, não uma transferência de título e, sob esta licença, você não pode:</p>
+                          <ul className="list-disc pl-6 mt-2 space-y-1">
+                            <li>Modificar ou copiar os materiais;</li>
+                            <li>Usar os materiais para qualquer finalidade comercial ou para exibição pública (comercial ou não comercial);</li>
+                            <li>Tentar descompilar ou fazer engenharia reversa de qualquer software contido no site Diário da Gratidão;</li>
+                            <li>Remover quaisquer direitos autorais ou outras notações de propriedade dos materiais.</li>
+                          </ul>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-text text-lg">3. Isenção de Responsabilidade</h3>
+                          <p>Os materiais no site do Diário da Gratidão são fornecidos 'como estão'. O Diário da Gratidão não oferece garantias, expressas ou implícitas, e, por este meio, isenta e nega todas as outras garantias, incluindo, sem limitação, garantias implícitas ou condições de comercialização, adequação a um fim específico ou não violação de propriedade intelectual ou outra violação de direitos.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-text text-lg">4. Limitações</h3>
+                          <p>Em nenhum caso o Diário da Gratidão ou seus fornecedores serão responsáveis por quaisquer danos (incluindo, sem limitação, danos por perda de dados ou lucro ou devido a interrupção dos negócios) decorrentes do uso ou da incapacidade de usar os materiais no Diário da Gratidão.</p>
+                        </section>
+                      </div>
                     } 
                   />
                 } 
@@ -4293,11 +4515,28 @@ export default function App() {
                   <LegalPage 
                     title="Política de Privacidade" 
                     content={
-                      <>
-                        <p>A sua privacidade é importante para nós. É política do Diário da Gratidão respeitar a sua privacidade em relação a qualquer informação sua que possamos coletar.</p>
-                        <h3 className="font-bold text-text pt-4">Coleta de Dados</h3>
-                        <p>Solicitamos informações pessoais apenas quando realmente precisamos delas para lhe fornecer um serviço. Fazemo-lo por meios justos e legais, com o seu conhecimento e consentimento.</p>
-                      </>
+                      <div className="space-y-6">
+                        <section>
+                          <h3 className="font-bold text-text text-lg">Privacidade e Transparência</h3>
+                          <p>A sua privacidade é fundamental para nós. É política do Diário da Gratidão respeitar a sua privacidade em relação a qualquer informação sua que possamos coletar no nosso site e aplicativo. Esta política foi atualizada em conformidade com a LGPD (Lei Geral de Proteção de Dados) e o GDPR.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-text text-lg">1. Coleta e Uso de Informações</h3>
+                          <p>Solicitamos informações pessoais (como nome e e-mail) apenas quando realmente precisamos delas para fornecer o serviço de diário digital e gamificação. Fazemo-lo por meios justos e legais, com o seu conhecimento e consentimento. Também informamos por que estamos coletando e como será usado.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-text text-lg">2. Retenção de Dados</h3>
+                          <p>Apenas retemos as informações coletadas pelo tempo necessário para fornecer o serviço solicitado. Quando armazenamos dados, protegemos dentro de meios comercialmente aceitáveis para evitar perdas e roubos, bem como acesso, divulgação, cópia, uso ou modificação não autorizados.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-text text-lg">3. Anúncios e Google AdSense</h3>
+                          <p>Este site utiliza o Google AdSense para veicular anúncios. O Google usa cookies para veicular anúncios com base em visitas anteriores dos usuários. O uso de cookies de publicidade pelo Google permite que ele e seus parceiros veiculem anúncios para você com base na sua visita a este e/ou outros sites na Internet. Você pode desativar a publicidade personalizada acessando as Configurações de Anúncios do Google.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-text text-lg">4. Cookies</h3>
+                          <p>Consulte nossa Política de Cookies para entender como utilizamos essas ferramentas para melhorar sua experiência de navegação.</p>
+                        </section>
+                      </div>
                     } 
                   />
                 } 
@@ -4308,11 +4547,27 @@ export default function App() {
                   <LegalPage 
                     title="Política de Cookies" 
                     content={
-                      <>
-                        <p>Como é prática comum em quase todos os sites profissionais, este site usa cookies, que são pequenos arquivos baixados no seu computador, para melhorar sua experiência.</p>
-                        <h3 className="font-bold text-text pt-4">Como usamos os cookies</h3>
-                        <p>Utilizamos cookies por vários motivos, detalhados abaixo. Infelizmente, na maioria dos casos, não existem opções padrão do setor para desativar os cookies sem desativar completamente a funcionalidade e os recursos que eles adicionam a este site.</p>
-                      </>
+                      <div className="space-y-6">
+                        <section>
+                          <p>Esta é a Política de Cookies do Diário da Gratidão, acessível a partir do site e aplicativos oficiais.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-text text-lg">O que são Cookies?</h3>
+                          <p>Como é prática comum em quase todos os sites profissionais, este site usa cookies, que são pequenos arquivos baixados no seu computador, para melhorar sua experiência. Esta página descreve quais informações eles coletam, como as usamos e por que às vezes precisamos armazenar esses cookies.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-text text-lg">Como usamos os Cookies?</h3>
+                          <p>Utilizamos cookies por vários motivos, detalhados abaixo. Infelizmente, na maioria dos casos, não existem opções padrão do setor para desativar os cookies sem desativar completamente a funcionalidade e os recursos que eles adicionam a este site. É recomendável que você deixe todos os cookies se não tiver certeza se precisa deles ou não.</p>
+                        </section>
+                        <section>
+                          <h3 className="font-bold text-text text-lg">Cookies de Terceiros</h3>
+                          <p>Em alguns casos especiais, também usamos cookies fornecidos por terceiros confiáveis. A seção a seguir detalha quais cookies de terceiros você pode encontrar através deste site:</p>
+                          <ul className="list-disc pl-6 mt-2 space-y-1">
+                            <li><strong>Google Analytics:</strong> Uma das soluções de análise mais difundidas e confiáveis da Web, para nos ajudar a entender como você usa o site e como podemos melhorar sua experiência.</li>
+                            <li><strong>Google AdSense:</strong> O serviço que usamos para veicular publicidade utiliza um cookie DoubleClick para veicular anúncios mais relevantes em toda a Web e limitar o número de vezes que um determinado anúncio é exibido para você.</li>
+                          </ul>
+                        </section>
+                      </div>
                     } 
                   />
                 } 
