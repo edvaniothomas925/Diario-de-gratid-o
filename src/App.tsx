@@ -2242,7 +2242,7 @@ const _LandingPage = () => {
         </FadeIn>
       </section>
 
-      {/* Benefits Section (High Value Content for AdSense) */}
+      {/* Benefits Section */}
       <section className="max-w-6xl mx-auto px-4 py-16 space-y-12">
         <div className="text-center space-y-4">
           <h2 className="text-3xl md:text-5xl font-extrabold">A Ciência por trás da Gratidão</h2>
@@ -4528,12 +4528,9 @@ export default function App() {
                           <h3 className="font-bold text-text text-lg">2. Retenção de Dados</h3>
                           <p>Apenas retemos as informações coletadas pelo tempo necessário para fornecer o serviço solicitado. Quando armazenamos dados, protegemos dentro de meios comercialmente aceitáveis para evitar perdas e roubos, bem como acesso, divulgação, cópia, uso ou modificação não autorizados.</p>
                         </section>
+                        
                         <section>
-                          <h3 className="font-bold text-text text-lg">3. Anúncios e Google AdSense</h3>
-                          <p>Este site utiliza o Google AdSense para veicular anúncios. O Google usa cookies para veicular anúncios com base em visitas anteriores dos usuários. O uso de cookies de publicidade pelo Google permite que ele e seus parceiros veiculem anúncios para você com base na sua visita a este e/ou outros sites na Internet. Você pode desativar a publicidade personalizada acessando as Configurações de Anúncios do Google.</p>
-                        </section>
-                        <section>
-                          <h3 className="font-bold text-text text-lg">4. Cookies</h3>
+                          <h3 className="font-bold text-text text-lg">3. Cookies</h3>
                           <p>Consulte nossa Política de Cookies para entender como utilizamos essas ferramentas para melhorar sua experiência de navegação.</p>
                         </section>
                       </div>
@@ -4564,7 +4561,6 @@ export default function App() {
                           <p>Em alguns casos especiais, também usamos cookies fornecidos por terceiros confiáveis. A seção a seguir detalha quais cookies de terceiros você pode encontrar através deste site:</p>
                           <ul className="list-disc pl-6 mt-2 space-y-1">
                             <li><strong>Google Analytics:</strong> Uma das soluções de análise mais difundidas e confiáveis da Web, para nos ajudar a entender como você usa o site e como podemos melhorar sua experiência.</li>
-                            <li><strong>Google AdSense:</strong> O serviço que usamos para veicular publicidade utiliza um cookie DoubleClick para veicular anúncios mais relevantes em toda a Web e limitar o número de vezes que um determinado anúncio é exibido para você.</li>
                           </ul>
                         </section>
                       </div>
