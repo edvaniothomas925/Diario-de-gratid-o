@@ -17,7 +17,7 @@ export default defineConfig(() => {
         },
         includeAssets: ['favicon.svg'],
         workbox: {
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           runtimeCaching: [
             {
@@ -85,6 +85,32 @@ export default defineConfig(() => {
         }
       })
     ],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, './src'),
+      },
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+
+            if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-vendor';
+            if (id.includes('/react-router')) return 'router-vendor';
+            if (id.includes('/firebase/')) return 'firebase-vendor';
+            if (id.includes('/@neon/auth/') || id.includes('/jose/')) return 'auth-vendor';
+            if (id.includes('/motion/')) return 'motion-vendor';
+            if (id.includes('/recharts/') || /node_modules\/d3-/.test(id)) return 'charts-vendor';
+            if (id.includes('/@tiptap/')) return 'editor-vendor';
+            if (id.includes('/react-markdown/') || /node_modules\/(unified|remark-|rehype-|micromark|mdast-|hast-)/.test(id)) return 'markdown-vendor';
+            if (id.includes('/lucide-react/')) return 'icons-vendor';
+            if (id.includes('/date-fns/')) return 'date-vendor';
+            if (id.includes('/html-to-image/')) return 'image-export-vendor';
+          }
+        }
+      }
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
