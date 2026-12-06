@@ -31,7 +31,9 @@ A migração inclui `users.auth_subject`, que associa a identidade Neon ao perfi
 
 O frontend usa `VITE_NEON_AUTH_URL` e o adaptador React do Neon envia cookies de sessão com `credentials: include` nas chamadas cross-origin. As funções validam os JWTs com `NEON_AUTH_JWKS_URL` e confirmam o emissor com `NEON_AUTH_BASE_URL`. A política de privacidade de cookies de alguns navegadores (em especial Safari/ITP) pode bloquear cookies de terceiros; se isso acontecer em produção, será necessário colocar a autenticação atrás de um proxy no domínio da aplicação.
 
-**OAuth Google em produção:** o Google partilhado do Neon serve apenas para desenvolvimento/pré-produção. O botão fica oculto enquanto `VITE_GOOGLE_OAUTH_ENABLED` não estiver em `true`. Antes de abrir o registo aos utilizadores, configura um OAuth Client do tipo Web no Google Cloud e adiciona no Neon Auth (ramo `production`) o Client ID e o Client Secret próprios. Só depois define `VITE_GOOGLE_OAUTH_ENABLED=true` na Vercel e cria um novo deployment. O Client ID guardado como variável Vercel não configura automaticamente o provedor Neon.
+**OAuth Google em produção:** o Google partilhado do Neon serve apenas para desenvolvimento/pré-produção. O botão fica oculto enquanto `VITE_GOOGLE_OAUTH_ENABLED` não estiver em `true`. Antes de abrir o registo aos utilizadores, configura um OAuth Client do tipo Web no Google Cloud e adiciona no Neon Auth (ramo `production`) o Client ID e o Client Secret próprios. Só depois define `VITE_GOOGLE_OAUTH_ENABLED=true` na Vercel e cria um novo deployment.
+
+A variável `GOOGLE_CLIENT_ID` guardada na Vercel não é lida pela aplicação nem configura o provedor Neon automaticamente. Os dois valores OAuth têm de ser inseridos na configuração do provedor Google dentro do Neon Auth; o segredo não deve ser exposto ao frontend. O Client ID guardado como variável Vercel não configura automaticamente o provedor Neon.
 
 URI de redirecionamento autorizado no Google Cloud:
 
