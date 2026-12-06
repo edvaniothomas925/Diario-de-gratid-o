@@ -1,5 +1,5 @@
-import { createAuthClient } from "@neon/neon-js/auth";
-import { BetterAuthReactAdapter } from "@neon/neon-js/auth/react/adapters";
+import { createAuthClient } from "@neon/auth";
+import { BetterAuthReactAdapter } from "@neon/auth/react/adapters";
 
 export const isNeonAuthConfigured = Boolean(import.meta.env.VITE_NEON_AUTH_URL);
 const authUrl = import.meta.env.VITE_NEON_AUTH_URL || "https://neon-auth-not-configured.invalid";
