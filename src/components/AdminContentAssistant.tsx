@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, LoaderCircle, Plus, Sparkles, WandSparkles, X } from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
+import { CheckCircle2, LoaderCircle, Sparkles, WandSparkles, X } from "lucide-react";
 import { getNeonAuthToken } from "../lib/neon-auth";
 
 type ContentDraft = {
@@ -59,7 +59,7 @@ export default function AdminContentAssistant({ onPublished }: Props) {
     setDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...changes } : item));
   };
 
-  const handleGenerate = async (event: React.FormEvent) => {
+  const handleGenerate = async (event: FormEvent) => {
     event.preventDefault();
     if (!instruction.trim()) return;
 
