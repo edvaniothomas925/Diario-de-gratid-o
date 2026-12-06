@@ -507,6 +507,9 @@ async function deleteDocument(pathParts: string[], principal: AppPrincipal | nul
   if (pathParts.length === 2 && ["posts", "missions", "practical_exercises", "global_achievements"].includes(pathParts[0])) {
     requirePathAdmin(principal);
     const table = pathParts[0];
+    if (table === "posts") {
+      await getPool().query("DELETE FROM post_comments WHERE post_id = $1", [pathParts[1]]);
+    }
     await getPool().query(`DELETE FROM ${table} WHERE id = $1`, [pathParts[1]]);
     return { ok: true };
   }
