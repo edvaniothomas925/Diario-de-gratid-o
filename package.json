@@ -10,7 +10,8 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "db:migrate": "node scripts/migrate.mjs",
-    "dev:vercel": "npx vercel dev"
+    "dev:vercel": "npx vercel dev",
+    "db:import-firestore": "node scripts/import-firestore.mjs"
   },
   "dependencies": {
     "@google/genai": "^1.50.1",
