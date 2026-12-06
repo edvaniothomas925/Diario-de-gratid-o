@@ -22,6 +22,7 @@ Aplicação React + Vite + PWA, com Firebase Authentication e dados da aplicaç�
 - `DATABASE_URL`: ligação Neon pooled (hostname contém `-pooler`), usada pelas funções.
 - `DIRECT_URL`: ligação Neon direta, usada apenas por migrações.
 - Executa `npm run db:migrate` para criar as tabelas e índices.
+- Para conservar os registos antigos, define também `FIRESTORE_DATABASE_ID` (o ID da base Firestore atual) e executa `npm run db:import-firestore`. O importador preserva IDs, é repetível e não apaga nem altera o Firestore original.
 
 Não uses a ligação pooled para migrações. Não publiques `.env.local`.
 
@@ -32,6 +33,7 @@ Adiciona em **Project Settings → Environment Variables**, nos ambientes necess
 - `DATABASE_URL`: Neon connection string pooled.
 - `FIREBASE_SERVICE_ACCOUNT_JSON`: JSON completo da service account Firebase. Marca como **Sensitive**.
 - `FIREBASE_PROJECT_ID`: ID do projeto Firebase usado no Authentication.
+- `FIRESTORE_DATABASE_ID`: só para executar o importador da base Firestore antiga; não é necessário para as funções normais.
 - `ADMIN_EMAILS`: e-mails administrativos separados por vírgulas. Os e-mails têm de estar verificados no Firebase.
 - `GEMINI_API_KEY`: chave Gemini, usada exclusivamente pelo backend. Marca como **Sensitive**.
 
