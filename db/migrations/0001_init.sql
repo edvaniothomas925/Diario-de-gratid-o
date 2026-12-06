@@ -15,6 +15,12 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Maps Neon Auth subjects to existing imported profile IDs without changing
+-- primary keys or breaking the foreign keys used by the legacy journal data.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_subject TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS users_auth_subject_unique_idx
+  ON users(auth_subject) WHERE auth_subject IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS entries (
   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
