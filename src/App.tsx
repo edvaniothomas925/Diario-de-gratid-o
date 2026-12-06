@@ -24,6 +24,8 @@ import { ptBR } from 'date-fns/locale';
 import { cn } from './lib/utils';
 import { toPng } from 'html-to-image';
 
+const GOOGLE_OAUTH_ENABLED = import.meta.env.VITE_GOOGLE_OAUTH_ENABLED === 'true';
+
 const getAI = () => ({
   models: {
     generateContent: async ({ model, contents, config }: {
@@ -2373,9 +2375,10 @@ const _LandingPage = () => {
   );
 };
 
-const LoginPage = ({ onLogin, onGoogleLogin }: {
+const LoginPage = ({ onLogin, onGoogleLogin, googleEnabled }: {
   onLogin: (email: string, password: string, isSignUp: boolean, name?: string) => Promise<void>;
   onGoogleLogin: () => Promise<void>;
+  googleEnabled: boolean;
 }) => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
@@ -2511,23 +2514,27 @@ const LoginPage = ({ onLogin, onGoogleLogin }: {
               </motion.div>
             )}
 
-            <Button
-              variant="secondary"
-              className="w-full py-3 text-base mt-2 border-2 border-slate-300"
-              disabled={loading}
-              onClick={handleGoogleAttempt}
-            >
-              <span className="inline-flex items-center justify-center gap-3">
-                <span className="font-black text-xl">G</span>
-                Continuar com Google
-              </span>
-            </Button>
+            {googleEnabled && (
+              <>
+                <Button
+                  variant="secondary"
+                  className="w-full py-3 text-base mt-2 border-2 border-slate-300"
+                  disabled={loading}
+                  onClick={handleGoogleAttempt}
+                >
+                  <span className="inline-flex items-center justify-center gap-3">
+                    <span className="font-black text-xl">G</span>
+                    Continuar com Google
+                  </span>
+                </Button>
 
-            <div className="flex items-center gap-3 text-[10px] text-text-muted font-bold uppercase tracking-widest">
-              <span className="h-px flex-1 bg-border-theme" />
-              ou usa o teu e-mail
-              <span className="h-px flex-1 bg-border-theme" />
-            </div>
+                <div className="flex items-center gap-3 text-[10px] text-text-muted font-bold uppercase tracking-widest">
+                  <span className="h-px flex-1 bg-border-theme" />
+                  ou usa o teu e-mail
+                  <span className="h-px flex-1 bg-border-theme" />
+                </div>
+              </>
+            )}
 
             <Button
               className="w-full py-4 text-lg bg-primary mt-2"
@@ -4541,7 +4548,7 @@ export default function App() {
               <Route 
                 path="/app" 
                 element={
-                  user ? <DiaryApp user={user} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <LoginPage onLogin={handleLogin} onGoogleLogin={handleGoogleLogin} />
+                  user ? <DiaryApp user={user} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <LoginPage onLogin={handleLogin} onGoogleLogin={handleGoogleLogin} googleEnabled={GOOGLE_OAUTH_ENABLED} />
                 } 
               />
               <Route 
