@@ -447,12 +447,10 @@ async function createDocument(pathParts: string[], data: Record<string, unknown>
     if (!principal) throw Object.assign(new Error("Inicia sessão para comentar."), { statusCode: 401 });
     const content = typeof data.content === "string" ? data.content.trim().slice(0, 2000) : "";
     if (!content) throw Object.assign(new Error("O comentário não pode estar vazio."), { statusCode: 400 });
-    const post = await getPool().query("SELECT id FROM posts WHERE id = $1 LIMIT 1", [pathParts[1]]);
-    if (!post.rowCount) throw Object.assign(new Error("Artigo não encontrado."), { statusCode: 404 });
     const result = await getPool().query(
       `INSERT INTO post_comments (post_id, user_id, user_name, content, timestamp)
        VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [pathParts[1], principal.uid, String(data.userName || principal.name || "Utilizador").slice(0, 100), content, Date.now()],
+      [pathParts[1], principal.uid, String(principal.name || principal.email?.split("@")[0] || "Utilizador").slice(0, 100), content, Date.now()],
     );
     return { id: result.rows[0].id };
   }
