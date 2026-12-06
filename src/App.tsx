@@ -1623,9 +1623,28 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
     reader.onloadend = async () => {
       const base64String = reader.result as string;
       try {
+        const token = await getNeonAuthToken(true);
+        if (!token) throw new Error('AUTH_REQUIRED');
+
+        const response = await fetch('/api/avatar', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          credentials: 'same-origin',
+          cache: 'no-store',
+          body: JSON.stringify({ image: base64String }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || typeof result.url !== 'string') {
+          throw new Error(result.error || 'Não foi possível guardar a imagem.');
+        }
+
         const userRef = doc(db, 'users', user.uid);
-        await setDoc(userRef, { avatarUrl: base64String }, { merge: true });
-        await authClient.updateUser({ image: base64String });
+        await setDoc(userRef, { avatarUrl: result.url }, { merge: true });
+        await authClient.updateUser({ image: result.url });
+        showToast('Fotografia atualizada!', 'success');
       } catch (err) {
         console.error('Erro ao carregar avatar:', err);
         handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
