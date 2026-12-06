@@ -1,4 +1,4 @@
-import { auth } from "../firebase";
+import { getNeonAuthToken } from "./neon-auth";
 
 type Reference = {
   __kind: "collection" | "document" | "query";
@@ -60,9 +60,8 @@ async function callApi<T>(
     "Content-Type": "application/json",
   };
 
-  const currentUser = auth.currentUser;
-  if (currentUser) {
-    const token = await currentUser.getIdToken();
+  const token = await getNeonAuthToken(false);
+  if (token) {
     headers.Authorization = `Bearer ${token}`;
   } else if (!allowAnonymous) {
     throw new Error("AUTH_REQUIRED");
