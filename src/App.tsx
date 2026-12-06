@@ -1,9 +1,10 @@
 import React, { useState, useEffect, memo, useCallback, useMemo, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
-import { auth, db } from './firebase';
+import { db } from './firebase';
+import { authClient, getNeonAuthToken } from './lib/neon-auth';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Type } from "@google/genai";
-import { onAuthStateChanged, signInAnonymously, updateProfile, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
+
 import { doc, getDoc, setDoc, collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocFromServer, deleteDoc, limit, getDocs, startAfter, where } from './lib/firestore-api';
 import { motion, AnimatePresence } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
@@ -30,10 +31,8 @@ const getAI = () => ({
       contents: string;
       config?: Record<string, unknown>;
     }) => {
-      const currentUser = auth.currentUser;
-      if (!currentUser) throw new Error("AUTH_REQUIRED");
-
-      const token = await currentUser.getIdToken();
+      const token = await getNeonAuthToken(true);
+      if (!token) throw new Error("AUTH_REQUIRED");
       const response = await fetch("/api/ai", {
         method: "POST",
         headers: {
@@ -79,10 +78,10 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
+      userId: undefined,
+      email: undefined,
+      emailVerified: undefined,
+      isAnonymous: false,
     },
     operationType,
     path
@@ -1598,9 +1597,7 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
     try {
       const userRef = doc(db, 'users', user.uid);
       await setDoc(userRef, { displayName: newName }, { merge: true });
-      if (auth.currentUser) {
-        await updateProfile(auth.currentUser, { displayName: newName });
-      }
+      await authClient.updateUser({ name: newName });
       showToast('Nome atualizado com sucesso!', 'success');
       setIsEditing(false);
     } catch (err) {
@@ -1628,9 +1625,7 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
       try {
         const userRef = doc(db, 'users', user.uid);
         await setDoc(userRef, { avatarUrl: base64String }, { merge: true });
-        if (auth.currentUser) {
-          await updateProfile(auth.currentUser, { photoURL: base64String });
-        }
+        await authClient.updateUser({ image: base64String });
       } catch (err) {
         console.error('Erro ao carregar avatar:', err);
         handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
@@ -2359,7 +2354,10 @@ const _LandingPage = () => {
   );
 };
 
-const LoginPage = ({ onLogin }: { onLogin: (email: string, password: string, isSignUp: boolean, name?: string) => Promise<void> }) => {
+const LoginPage = ({ onLogin, onGoogleLogin }: {
+  onLogin: (email: string, password: string, isSignUp: boolean, name?: string) => Promise<void>;
+  onGoogleLogin: () => Promise<void>;
+}) => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -2367,6 +2365,18 @@ const LoginPage = ({ onLogin }: { onLogin: (email: string, password: string, isS
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const handleGoogleAttempt = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      await onGoogleLogin();
+    } catch (err: any) {
+      console.error('Google sign-in failed:', err);
+      setError(err.message || 'Não foi possível entrar com Google. Tenta novamente.');
+      setLoading(false);
+    }
+  };
 
   const handleLoginAttempt = async () => {
     if (!email.trim() || !password.trim() || (isSignUp && !name.trim())) {
@@ -2379,13 +2389,13 @@ const LoginPage = ({ onLogin }: { onLogin: (email: string, password: string, isS
       await onLogin(email, password, isSignUp, name);
     } catch (err: any) {
       console.error('Auth error:', err);
-      if (err.code === 'auth/email-already-in-use') {
+      if (err.code === 'USER_ALREADY_EXISTS' || err.code === 'user_already_exists') {
         setError('Este e-mail já está em uso.');
-      } else if (err.code === 'auth/invalid-credential') {
+      } else if (err.code === 'INVALID_CREDENTIALS' || err.code === 'invalid_credentials') {
         setError('E-mail ou senha incorretos.');
-      } else if (err.code === 'auth/weak-password') {
-        setError('A senha deve ter pelo menos 6 caracteres.');
-      } else if (err.code === 'auth/invalid-email') {
+      } else if (err.code === 'PASSWORD_TOO_SHORT' || err.code === 'password_too_short') {
+        setError('A senha deve ter pelo menos 8 caracteres.');
+      } else if (err.code === 'INVALID_EMAIL' || err.code === 'invalid_email') {
         setError('E-mail inválido.');
       } else {
         setError(err.message || 'Ocorreu um erro na autenticação.');
@@ -2481,6 +2491,24 @@ const LoginPage = ({ onLogin }: { onLogin: (email: string, password: string, isS
                 {error}
               </motion.div>
             )}
+
+            <Button
+              variant="secondary"
+              className="w-full py-3 text-base mt-2 border-2 border-slate-300"
+              disabled={loading}
+              onClick={handleGoogleAttempt}
+            >
+              <span className="inline-flex items-center justify-center gap-3">
+                <span className="font-black text-xl">G</span>
+                Continuar com Google
+              </span>
+            </Button>
+
+            <div className="flex items-center gap-3 text-[10px] text-text-muted font-bold uppercase tracking-widest">
+              <span className="h-px flex-1 bg-border-theme" />
+              ou usa o teu e-mail
+              <span className="h-px flex-1 bg-border-theme" />
+            </div>
 
             <Button
               className="w-full py-4 text-lg bg-primary mt-2"
@@ -4242,24 +4270,44 @@ export default function App() {
     testConnection();
 
     let unsubscribeUser: (() => void) | null = null;
-    const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
-      if (unsubscribeUser) {
-        unsubscribeUser();
-        unsubscribeUser = null;
-      }
+    let observedAuthUserId: string | null = null;
+    let stopped = false;
 
-      if (firebaseUser) {
-        const userRef = doc(db, 'users', firebaseUser.uid);
+    const syncAuthSession = async () => {
+      try {
+        const result = await authClient.getSession();
+        const authUser = result.data?.user as {
+          id: string;
+          name?: string | null;
+          email?: string | null;
+          image?: string | null;
+        } | undefined;
+
+        if (!result.data?.session || !authUser?.id) {
+          if (observedAuthUserId !== null) {
+            unsubscribeUser?.();
+            unsubscribeUser = null;
+            observedAuthUserId = null;
+          }
+          if (!stopped) setUser(null);
+          if (!stopped) setLoading(false);
+          return;
+        }
+
+        if (observedAuthUserId === authUser.id) return;
+        unsubscribeUser?.();
+        observedAuthUserId = authUser.id;
+
+        const userRef = doc(db, 'users', authUser.id);
         unsubscribeUser = onSnapshot(userRef, async (docSnap) => {
           try {
             if (docSnap.exists()) {
-              const userData = docSnap.data() as UserProfile;
-              setUser(userData);
+              setUser(docSnap.data() as UserProfile);
             } else {
               const newUser = {
-                uid: firebaseUser.uid,
-                displayName: firebaseUser.displayName || 'Usuário',
-                avatarUrl: firebaseUser.photoURL || null,
+                uid: authUser.id,
+                displayName: authUser.name || authUser.email?.split('@')[0] || 'Utilizador',
+                avatarUrl: authUser.image || null,
                 streak: 0,
                 points: 0,
                 lastEntryDate: null,
@@ -4267,26 +4315,32 @@ export default function App() {
               };
               await setDoc(userRef, newUser);
               const createdProfile = await getDoc(userRef);
-              setUser(createdProfile.exists() ? createdProfile.data() as UserProfile : newUser);
+              if (!stopped) setUser(createdProfile.exists() ? createdProfile.data() as UserProfile : newUser);
             }
           } catch (err) {
-            console.error('Error in user profile sync:', err);
+            console.error('Neon API profile sync error:', err);
           } finally {
-            setLoading(false);
+            if (!stopped) setLoading(false);
           }
         }, (err) => {
           console.error('Neon API profile sync error:', err);
-          setLoading(false);
+          if (!stopped) setLoading(false);
         });
-      } else {
-        setUser(null);
-        setLoading(false);
+      } catch (err) {
+        console.error('Neon Auth session check failed:', err);
+        if (!stopped) setLoading(false);
       }
-    });
+    };
+
+    void syncAuthSession();
+    const sessionRefresh = window.setInterval(() => void syncAuthSession(), 15000);
+    window.addEventListener('focus', syncAuthSession);
 
     return () => {
-      unsubscribeAuth();
-      if (unsubscribeUser) unsubscribeUser();
+      stopped = true;
+      window.clearInterval(sessionRefresh);
+      window.removeEventListener('focus', syncAuthSession);
+      unsubscribeUser?.();
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     };
   }, []);
@@ -4294,37 +4348,33 @@ export default function App() {
   const handleLogin = async (email: string, password: string, isSignUp: boolean, name?: string) => {
     try {
       if (isSignUp) {
-        const cred = await createUserWithEmailAndPassword(auth, email, password);
-        if (name) {
-          await updateProfile(cred.user, { displayName: name });
-        }
-        const newUser = {
-          uid: cred.user.uid,
-          displayName: name || email.split('@')[0],
-          streak: 0,
-          points: 0,
-          lastEntryDate: null,
-          role: 'user'
-        };
-        try {
-          const userRef = doc(db, 'users', cred.user.uid);
-          await setDoc(userRef, newUser);
-          const createdProfile = await getDoc(userRef);
-          setUser(createdProfile.exists() ? createdProfile.data() as UserProfile : newUser);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `users/${cred.user.uid}`);
-        }
+        await authClient.signUp.email({
+          name: name?.trim() || email.split('@')[0],
+          email: email.trim(),
+          password,
+        });
       } else {
-        await signInWithEmailAndPassword(auth, email, password);
-        // User state will be updated by onAuthStateChanged
+        await authClient.signIn.email({ email: email.trim(), password });
       }
-    } catch (err: any) {
-      console.error('Login failed:', err);
+      // The Neon session watcher loads the profile and preserves imported records.
+    } catch (err) {
+      console.error('Neon Auth login failed:', err);
       throw err;
     }
   };
 
-  const handleLogout = () => auth.signOut();
+  const handleGoogleLogin = async () => {
+    await authClient.signIn.social({
+      provider: 'google',
+      callbackURL: `${window.location.origin}/app`,
+      errorCallbackURL: `${window.location.origin}/app`,
+    });
+  };
+
+  const handleLogout = async () => {
+    await authClient.signOut();
+    setUser(null);
+  };
 
   if (loading) {
     return <LoadingPage />;
@@ -4465,7 +4515,7 @@ export default function App() {
               <Route 
                 path="/app" 
                 element={
-                  user ? <DiaryApp user={user} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <LoginPage onLogin={handleLogin} />
+                  user ? <DiaryApp user={user} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <LoginPage onLogin={handleLogin} onGoogleLogin={handleGoogleLogin} />
                 } 
               />
               <Route 
@@ -4574,7 +4624,7 @@ export default function App() {
               <Route 
                 path="/app/settings" 
                 element={
-                  user ? <SettingsPage user={user} onLogout={() => auth.signOut()} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <Navigate to="/app" />
+                  user ? <SettingsPage user={user} onLogout={handleLogout} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <Navigate to="/app" />
                 } 
               />
               <Route path="*" element={<Navigate to="/" />} />
