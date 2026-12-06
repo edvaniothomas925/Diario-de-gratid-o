@@ -64,6 +64,7 @@ function mapRow(row: any, kind: string, principal?: AppPrincipal | null) {
     value.missionId = row.reference_id;
   }
   if (kind === "posts") value.imageUrl = row.image_url ?? null;
+  if (kind === "globalAchievements") value.desc = row.description ?? "";
   return value;
 }
 
@@ -519,7 +520,7 @@ export default async function handler(req: any, res: any) {
 
     const body = (req.body || {}) as RequestBody;
     const size = Buffer.byteLength(JSON.stringify(body));
-    if (size > 512_000) return sendJson(res, 413, { error: "Pedido demasiado grande." });
+    if (size > 3_500_000) return sendJson(res, 413, { error: "Pedido demasiado grande." });
 
     if (body.operation === "health") {
       await getPool().query("SELECT 1");
@@ -527,7 +528,8 @@ export default async function handler(req: any, res: any) {
     }
 
     const isPublicContactCreate = body.operation === "create" && body.path === "contacts";
-    const principal = await authenticateRequest(req, !isPublicContactCreate);
+    const isPublicHealth = body.operation === "get" && body.path === "test/connection";
+    const principal = await authenticateRequest(req, !(isPublicContactCreate || isPublicHealth));
 
     if (body.operation === "list") {
       const items = await listDocuments(body, principal);
