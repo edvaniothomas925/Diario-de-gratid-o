@@ -260,7 +260,12 @@ async function createEntry(pathParts: string[], data: Record<string, unknown>, p
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");
-
+    await client.query(
+      `INSERT INTO users (id, email, display_name)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (id) DO NOTHING`,
+      [uid, principal.email ?? null, String(principal.name || principal.email?.split("@")[0] || "Utilizador")],
+    );
 
     const now = Date.now();
     const entry = await client.query(
@@ -347,12 +352,6 @@ async function completeActivity(pathParts: string[], data: Record<string, unknow
       throw Object.assign(new Error("Esta atividade já foi concluída."), { statusCode: 409, code: "ALREADY_COMPLETED" });
     }
 
-    await client.query(
-      `INSERT INTO users (id, email, display_name)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (id) DO NOTHING`,
-      [uid, principal.email ?? null, String(principal.name || principal.email?.split("@")[0] || "Utilizador")],
-    );
     await client.query(
       "UPDATE users SET points = points + $2, updated_at = NOW() WHERE id = $1",
       [uid, points],
