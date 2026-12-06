@@ -35,13 +35,18 @@ function getFirebaseAdminApp() {
   }
 
   const serviceAccount = JSON.parse(serviceAccountJson);
+  const projectId = serviceAccount.project_id || process.env.FIREBASE_PROJECT_ID;
+  if (!projectId || (process.env.FIREBASE_PROJECT_ID && serviceAccount.project_id &&
+      process.env.FIREBASE_PROJECT_ID !== serviceAccount.project_id)) {
+    throw new Error("A service account Firebase não corresponde ao FIREBASE_PROJECT_ID configurado.");
+  }
   return initializeApp({
     credential: cert({
-      projectId: serviceAccount.project_id || process.env.FIREBASE_PROJECT_ID,
+      projectId,
       clientEmail: serviceAccount.client_email,
       privateKey: String(serviceAccount.private_key || "").replace(/\\n/g, "\n"),
     }),
-    projectId: serviceAccount.project_id || process.env.FIREBASE_PROJECT_ID,
+    projectId,
   });
 }
 
@@ -70,7 +75,7 @@ export async function authenticateRequest(
 
   try {
     const decoded = await getAuth(getFirebaseAdminApp()).verifyIdToken(match[1]);
-    return Object.assign(decoded, { isAdmin: isAdminEmail(decoded.email) });
+    return Object.assign(decoded, { isAdmin: decoded.email_verified === true && isAdminEmail(decoded.email) });
   } catch {
     throw Object.assign(new Error("Sessão inválida ou expirada. Inicia sessão novamente."), {
       statusCode: 401,
