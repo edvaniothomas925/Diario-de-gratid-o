@@ -2,7 +2,7 @@ import React, { useState, useEffect, memo, useCallback, useMemo, lazy, Suspense 
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
 import { auth, db } from './firebase';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
 import { onAuthStateChanged, signInAnonymously, updateProfile, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { doc, getDoc, setDoc, collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocFromServer, deleteDoc, limit, getDocs, startAfter, where } from './lib/firestore-api';
 import { motion, AnimatePresence } from 'motion/react';
@@ -87,7 +87,7 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
     operationType,
     path
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  console.error('API Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
 
@@ -187,7 +187,7 @@ const ConnectionStatus = () => {
           exit={{ height: 0, opacity: 0 }}
           className="bg-amber-500 text-white text-[10px] font-bold py-1 px-4 text-center uppercase tracking-widest flex items-center justify-center gap-2"
         >
-          <AlertTriangle className="w-3 h-3" /> Você está offline. As alterações serão salvas localmente.
+          <AlertTriangle className="w-3 h-3" /> Estás offline. Reconecta à internet para sincronizar o diário; os registos ainda não foram enviados.
         </motion.div>
       )}
     </AnimatePresence>
@@ -4248,7 +4248,7 @@ export default function App() {
         await getDocFromServer(doc(db, 'test', 'connection'));
       } catch (error) {
         if (error instanceof Error && error.message.includes('the client is offline')) {
-          console.error("Please check your Firebase configuration. The client is offline.");
+          console.error("Não foi possível contactar o backend Neon da aplicação.");
         }
       }
     };
@@ -4264,18 +4264,10 @@ export default function App() {
       if (firebaseUser) {
         const userRef = doc(db, 'users', firebaseUser.uid);
         unsubscribeUser = onSnapshot(userRef, async (docSnap) => {
-          const isAdminEmail = false; // A autorização de administrador é determinada pela API da Vercel.
-          
           try {
             if (docSnap.exists()) {
               const userData = docSnap.data() as UserProfile;
-              if (isAdminEmail && userData.role !== 'admin') {
-                const updatedUser = { ...userData, role: 'admin' };
-                await setDoc(userRef, updatedUser);
-                setUser(updatedUser);
-              } else {
-                setUser(userData);
-              }
+              setUser(userData);
             } else {
               const newUser = {
                 uid: firebaseUser.uid,
@@ -4284,10 +4276,11 @@ export default function App() {
                 streak: 0,
                 points: 0,
                 lastEntryDate: null,
-                role: isAdminEmail ? 'admin' : 'user'
+                role: 'user'
               };
               await setDoc(userRef, newUser);
-              setUser(newUser);
+              const createdProfile = await getDoc(userRef);
+              setUser(createdProfile.exists() ? createdProfile.data() as UserProfile : newUser);
             }
           } catch (err) {
             console.error('Error in user profile sync:', err);
@@ -4295,7 +4288,7 @@ export default function App() {
             setLoading(false);
           }
         }, (err) => {
-          console.error('Firestore onSnapshot error:', err);
+          console.error('Neon API profile sync error:', err);
           setLoading(false);
         });
       } else {
