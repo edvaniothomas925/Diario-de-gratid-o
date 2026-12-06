@@ -3,7 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, us
 import { db } from './firebase';
 import { authClient, getNeonAuthToken, isNeonAuthConfigured } from './lib/neon-auth';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Type } from "@google/genai";
+const Type = { OBJECT: "OBJECT", STRING: "STRING", NUMBER: "NUMBER", ARRAY: "ARRAY" } as const;
 
 import { doc, getDoc, setDoc, collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocFromServer, deleteDoc, limit, getDocs, startAfter, where } from './lib/firestore-api';
 import { motion, AnimatePresence } from 'motion/react';
@@ -1494,7 +1494,7 @@ const AIAchievementSuggester = ({ user, entriesCount, completionsCount }: { user
       const ai = getAI();
       if (!ai) throw new Error("AI not configured");
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Analise as estatísticas deste usuário do Diário da Gratidão e sugira uma "Próxima Conquista Personalizada" desafiadora mas alcançável. 
         Dados: ${entriesCount} registros, ${user.streak} dias de sequência, ${user.points} pontos, ${completionsCount} missões.
         Responda em JSON: { "name": "Nome Curto", "desc": "Descrição do desafio", "icon": "Emoji" }`,
@@ -2127,7 +2127,7 @@ const AIInsights = ({ entries }: { entries: Entry[] }) => {
       const ai = getAI();
       if (!ai) throw new Error("AI not configured");
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Analise as seguintes entradas de diário de gratidão de um usuário e forneça uma reflexão curta (máximo 300 caracteres), inspiradora e positiva sobre o estado emocional e os temas recorrentes. Seja como um mentor atencioso.\n\nEntradas:\n${recentContent}`,
       });
 
@@ -3114,7 +3114,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Gere um artigo completo sobre "${aiPrompt}" para um blog de gratidão e bem-estar.`,
         config: {
           responseMimeType: "application/json",
@@ -3154,7 +3154,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Gere um artigo completo e criativo para um blog de gratidão e bem-estar. Escolha um tema relevante e inspirador por conta própria.`,
         config: {
           responseMimeType: "application/json",
@@ -3195,7 +3195,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Gere uma missão de gratidão ou bem-estar baseada no tema: "${aiMissionPrompt}".`,
         config: {
           responseMimeType: "application/json",
@@ -3237,7 +3237,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Gere uma missão inspiradora baseada no tema: "${prompt}".`,
         config: {
           responseMimeType: "application/json",
@@ -3274,7 +3274,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Crie uma missão criativa e impactante de gratidão ou bem-estar. Escolha o tema por conta própria.`,
         config: {
           responseMimeType: "application/json",
@@ -3311,7 +3311,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Gere um exercício prático de gratidão baseado no tema: "${aiExercisePrompt}".`,
         config: {
           responseMimeType: "application/json",
@@ -3352,7 +3352,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Crie um exercício prático de gratidão criativo e profundo. Escolha o tema por conta própria.`,
         config: {
           responseMimeType: "application/json",
@@ -3389,7 +3389,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Como especialista em gamificação e bem-estar, gere 3 novas ideias de "Conquistas" (badges) baseadas no tema: "${aiAchievementPrompt}".
         Cada conquista deve ser criativa e motivadora.
         Responda em JSON: { "achievements": [ { "name": "Nome", "desc": "Como ganhar", "icon": "Emoji" } ] }`,
@@ -3435,7 +3435,7 @@ const _AdminDashboard = () => {
       const randomTheme = themes[Math.floor(Math.random() * themes.length)];
       
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Como mestre de gamificação, crie 1 conquista sensacional sobre o tema "${randomTheme}".
         O nome deve ser curto e impactante. O ícone deve ser um Emoji condizente.
         Responda APENAS o JSON: { "name": "Nome", "desc": "Critério para ganhar", "icon": "Emoji" }`,
