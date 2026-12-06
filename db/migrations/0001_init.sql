@@ -69,12 +69,13 @@ CREATE TABLE IF NOT EXISTS completions (
 CREATE INDEX IF NOT EXISTS completions_user_timestamp_idx ON completions(user_id, timestamp DESC);
 
 CREATE TABLE IF NOT EXISTS post_comments (
-  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  id TEXT NOT NULL DEFAULT gen_random_uuid()::text,
   post_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   user_name TEXT NOT NULL,
   content TEXT NOT NULL CHECK (char_length(content) BETWEEN 1 AND 2000),
-  timestamp BIGINT NOT NULL
+  timestamp BIGINT NOT NULL,
+  PRIMARY KEY (post_id, id)
 );
 CREATE INDEX IF NOT EXISTS post_comments_post_timestamp_idx ON post_comments(post_id, timestamp DESC);
 
