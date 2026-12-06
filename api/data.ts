@@ -69,13 +69,16 @@ function mapRow(row: any, kind: string, principal?: AppPrincipal | null) {
   return value;
 }
 
-function assertOwner(principal: AppPrincipal | null, uid: string) {
-  if (!principal || (principal.uid !== uid && !principal.isAdmin)) {
-    throw Object.assign(new Error("Não tens permissão para aceder a estes dados."), {
-      statusCode: 403,
-      code: "FORBIDDEN",
-    });
+function assertOwner(principal: AppPrincipal | null, uid: string): string {
+  if (!principal) {
+    throw Object.assign(new Error("Sessão necessária."), { statusCode: 401, code: "AUTH_REQUIRED" });
   }
+  if (uid === principal.uid || uid === principal.appUid) return principal.appUid;
+  if (principal.isAdmin) return uid;
+  throw Object.assign(new Error("Não tens permissão para aceder a estes dados."), {
+    statusCode: 403,
+    code: "FORBIDDEN",
+  });
 }
 
 function requirePathAdmin(principal: AppPrincipal | null) {
@@ -84,8 +87,7 @@ function requirePathAdmin(principal: AppPrincipal | null) {
 
 function listSpec(parts: string[], principal: AppPrincipal | null) {
   if (parts[0] === "users" && parts.length === 3) {
-    const uid = parts[1];
-    assertOwner(principal, uid);
+    const uid = assertOwner(principal, parts[1]);
     if (parts[2] === "entries") return { table: "entries", kind: "entries", whereSql: "user_id = $1", params: [uid] };
     if (parts[2] === "completions") return { table: "completions", kind: "completions", whereSql: "user_id = $1", params: [uid] };
   }
@@ -115,16 +117,16 @@ function listSpec(parts: string[], principal: AppPrincipal | null) {
 
 function documentSpec(parts: string[], principal: AppPrincipal | null) {
   if (parts[0] === "users" && parts.length === 2) {
-    assertOwner(principal, parts[1]);
-    return { table: "users", kind: "users", whereSql: "id = $1", params: [parts[1]] };
+    const uid = assertOwner(principal, parts[1]);
+    return { table: "users", kind: "users", whereSql: "id = $1", params: [uid] };
   }
   if (parts[0] === "users" && parts.length === 4 && parts[2] === "entries") {
-    assertOwner(principal, parts[1]);
-    return { table: "entries", kind: "entries", whereSql: "user_id = $1 AND id = $2", params: [parts[1], parts[3]] };
+    const uid = assertOwner(principal, parts[1]);
+    return { table: "entries", kind: "entries", whereSql: "user_id = $1 AND id = $2", params: [uid, parts[3]] };
   }
   if (parts[0] === "users" && parts.length === 4 && parts[2] === "completions") {
-    assertOwner(principal, parts[1]);
-    return { table: "completions", kind: "completions", whereSql: "user_id = $1 AND reference_id = $2", params: [parts[1], parts[3]] };
+    const uid = assertOwner(principal, parts[1]);
+    return { table: "completions", kind: "completions", whereSql: "user_id = $1 AND reference_id = $2", params: [uid, parts[3]] };
   }
   if (parts.length === 2 && ["posts", "missions", "practical_exercises", "global_achievements"].includes(parts[0])) {
     const table = parts[0] === "practical_exercises" ? "practical_exercises" : parts[0];
@@ -204,8 +206,7 @@ async function getDocument(path: string, principal: AppPrincipal | null) {
 }
 
 async function upsertUserProfile(pathParts: string[], data: Record<string, unknown>, principal: AppPrincipal) {
-  const uid = pathParts[1];
-  assertOwner(principal, uid);
+  const uid = assertOwner(principal, pathParts[1]);
   const pool = getPool();
   const current = await pool.query("SELECT id FROM users WHERE id = $1", [uid]);
 
@@ -250,8 +251,7 @@ async function upsertUserProfile(pathParts: string[], data: Record<string, unkno
 }
 
 async function createEntry(pathParts: string[], data: Record<string, unknown>, principal: AppPrincipal) {
-  const uid = pathParts[1];
-  assertOwner(principal, uid);
+  const uid = assertOwner(principal, pathParts[1]);
   const content = typeof data.content === "string" ? data.content.trim() : "";
   if (!content || content.length > 20000) {
     throw Object.assign(new Error("O registo deve conter entre 1 e 20.000 caracteres."), { statusCode: 400 });
@@ -298,9 +298,8 @@ async function createEntry(pathParts: string[], data: Record<string, unknown>, p
 }
 
 async function completeActivity(pathParts: string[], data: Record<string, unknown>, principal: AppPrincipal) {
-  const uid = pathParts[1];
+  const uid = assertOwner(principal, pathParts[1]);
   const referenceId = pathParts[3];
-  assertOwner(principal, uid);
 
   if (pathParts[2] !== "completions" || !referenceId) {
     throw Object.assign(new Error("Conclusão inválida."), { statusCode: 400 });
@@ -450,7 +449,7 @@ async function createDocument(pathParts: string[], data: Record<string, unknown>
     const result = await getPool().query(
       `INSERT INTO post_comments (post_id, user_id, user_name, content, timestamp)
        VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [pathParts[1], principal.uid, String(principal.name || principal.email?.split("@")[0] || "Utilizador").slice(0, 100), content, Date.now()],
+      [pathParts[1], principal.appUid, String(principal.name || principal.email?.split("@")[0] || "Utilizador").slice(0, 100), content, Date.now()],
     );
     return { id: result.rows[0].id };
   }
@@ -490,8 +489,8 @@ async function setDocument(pathParts: string[], data: Record<string, unknown>, p
 async function deleteDocument(pathParts: string[], principal: AppPrincipal | null) {
   const joined = pathParts.join("/");
   if (pathParts[0] === "users" && pathParts.length === 4 && pathParts[2] === "entries") {
-    assertOwner(principal, pathParts[1]);
-    await getPool().query("DELETE FROM entries WHERE user_id = $1 AND id = $2", [pathParts[1], pathParts[3]]);
+    const uid = assertOwner(principal, pathParts[1]);
+    await getPool().query("DELETE FROM entries WHERE user_id = $1 AND id = $2", [uid, pathParts[3]]);
     return { ok: true };
   }
   if (pathParts[0] === "posts" && pathParts.length === 4 && pathParts[2] === "comments") {
