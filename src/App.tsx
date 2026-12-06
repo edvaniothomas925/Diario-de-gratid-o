@@ -2664,20 +2664,7 @@ const _DiaryApp = ({ user, installPrompt, onInstall }: {
         timestamp: Date.now()
       });
       
-      const userRef = doc(db, 'users', user.uid);
-      const today = format(new Date(), 'yyyy-MM-dd');
-      if (user.lastEntryDate !== today) {
-        try {
-          await setDoc(userRef, {
-            ...user,
-            streak: (user.lastEntryDate === format(new Date(Date.now() - 86400000), 'yyyy-MM-dd')) ? user.streak + 1 : 1,
-            lastEntryDate: today
-          }, { merge: true });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
-        }
-      }
-      
+
       showToast('Momento de gratidão salvo com sucesso! ✨', 'success');
       setNewEntry('');
     } catch (err) {
@@ -4320,8 +4307,10 @@ export default function App() {
           role: 'user'
         };
         try {
-          await setDoc(doc(db, 'users', cred.user.uid), newUser);
-          setUser(newUser);
+          const userRef = doc(db, 'users', cred.user.uid);
+          await setDoc(userRef, newUser);
+          const createdProfile = await getDoc(userRef);
+          setUser(createdProfile.exists() ? createdProfile.data() as UserProfile : newUser);
         } catch (err) {
           handleFirestoreError(err, OperationType.WRITE, `users/${cred.user.uid}`);
         }
