@@ -1,6 +1,9 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
+
+dotenv.config({ path: ".env.local" });
+dotenv.config();
 
 const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
 if (!connectionString) {
