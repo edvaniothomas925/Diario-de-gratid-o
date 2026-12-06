@@ -1,19 +1,12 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore, enableIndexedDbPersistence } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { initializeApp } from "firebase/app";
+import { getAuth } from "firebase/auth";
+import firebaseConfig from "../firebase-applet-config.json";
 
+// Firebase remains the identity provider. Application data now lives in Neon
+// and is accessed only through authenticated Vercel Functions.
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 
-// Enable offline persistence
-if (typeof window !== 'undefined') {
-  enableIndexedDbPersistence(db).catch((err) => {
-    if (err.code === 'failed-precondition') {
-      console.warn('Persistence failed: Multiple tabs open');
-    } else if (err.code === 'unimplemented') {
-      console.warn('Persistence is not available in this browser');
-    }
-  });
-}
+// Kept as a harmless compatibility argument for the Firestore-shaped API
+// adapter in src/lib/firestore-api.ts. No Firestore client is initialized.
+export const db = Object.freeze({ provider: "neon-api" });
