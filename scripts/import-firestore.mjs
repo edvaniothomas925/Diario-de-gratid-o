@@ -175,25 +175,31 @@ async function importPosts() {
     );
     counts.posts++;
 
-    const comments = await document.ref.collection("comments").get();
-    for (const commentDoc of comments.docs) {
-      const comment = commentDoc.data();
-      const content = asText(comment.content).trim().slice(0, 2000);
-      if (!content) continue;
-      await sql.query(
-        "INSERT INTO post_comments (id, post_id, user_id, user_name, content, timestamp) " +
-        "VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING",
-        [
-          commentDoc.id,
-          document.id,
-          asText(comment.userId, "unknown"),
-          asText(comment.userName, "Utilizador").slice(0, 100),
-          content,
-          timestampValue(comment.timestamp),
-        ],
-      );
-      counts.comments++;
-    }
+  }
+}
+
+async function importComments() {
+  const comments = await firestore.collectionGroup("comments").get();
+  for (const commentDoc of comments.docs) {
+    const comment = commentDoc.data();
+    const postRef = commentDoc.ref.parent.parent;
+    if (!postRef) continue;
+
+    const content = asText(comment.content).trim().slice(0, 2000);
+    if (!content) continue;
+    await sql.query(
+      "INSERT INTO post_comments (id, post_id, user_id, user_name, content, timestamp) " +
+      "VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (post_id, id) DO NOTHING",
+      [
+        commentDoc.id,
+        postRef.id,
+        asText(comment.userId, "unknown"),
+        asText(comment.userName, "Utilizador").slice(0, 100),
+        content,
+        timestampValue(comment.timestamp),
+      ],
+    );
+    counts.comments++;
   }
 }
 
@@ -284,6 +290,7 @@ try {
   console.log("A ler dados do Firestore e a importar para Neon...");
   await importUsers();
   await importPosts();
+  await importComments();
   await importMissions();
   await importExercises();
   await importContacts();
