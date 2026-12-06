@@ -23,6 +23,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from './lib/utils';
 import { toPng } from 'html-to-image';
+import AdminContentAssistant from './components/AdminContentAssistant';
 
 const GOOGLE_OAUTH_ENABLED = import.meta.env.VITE_GOOGLE_OAUTH_ENABLED === 'true';
 
@@ -3650,56 +3651,20 @@ const _AdminDashboard = () => {
         )}
       </div>
 
+      {(activeTab === 'posts' || activeTab === 'missions') && (
+        <AdminContentAssistant
+          onPublished={async () => {
+            if (activeTab === 'posts') await fetchPostsAdmin(true);
+            if (activeTab === 'missions') {
+              const snapshot = await getDocs(collection(db, 'missions'));
+              setMissions(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Mission)));
+            }
+          }}
+        />
+      )}
+
       {activeTab === 'posts' ? (
         <>
-          <div className="grid md:grid-cols-2 gap-6">
-            <Card className="p-6 bg-secondary/5 border-secondary/20 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 text-secondary">
-                  <Sparkles className="w-6 h-6" />
-                  <h3 className="font-bold uppercase tracking-widest text-sm">Gerador Assistido (Artigo)</h3>
-                </div>
-                <p className="text-xs text-text-muted">Você escolhe o tema e eu escrevo o conteúdo para você revisar.</p>
-                <div className="relative">
-                  <input 
-                    type="text" 
-                    value={aiPrompt}
-                    onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder="Ex: Gratidão no trabalho"
-                    className="w-full bg-slate-900 border-2 border-slate-800 rounded-xl pl-4 pr-4 py-3 focus:border-secondary outline-none transition-all text-sm"
-                  />
-                </div>
-              </div>
-              <Button 
-                onClick={handleGenerateAI} 
-                disabled={aiLoading || !aiPrompt.trim()}
-                className="mt-4 w-full h-12 flex items-center justify-center gap-2"
-              >
-                {aiLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}><Sparkles className="w-4 h-4" /></motion.div> : <><Sparkles className="w-4 h-4" /> Gerar Rascunho</>}
-              </Button>
-            </Card>
-
-            <Card className="p-6 bg-primary/5 border-primary/20 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 text-primary">
-                  <Sparkles className="w-6 h-6" />
-                  <h3 className="font-bold uppercase tracking-widest text-sm">Gerador 1-Clique (Artigo)</h3>
-                </div>
-                <p className="text-xs text-text-muted">Eu escolho o tema, escrevo tudo e publico instantaneamente para você.</p>
-                <div className="h-[46px] flex items-center justify-center border-2 border-dashed border-slate-800 rounded-xl text-[10px] text-text-muted font-bold uppercase tracking-widest">
-                  Modo Automático Ativado
-                </div>
-              </div>
-              <Button 
-                onClick={handleAutoGenerate} 
-                disabled={autoGenerating}
-                className="mt-4 w-full h-12 bg-primary flex items-center justify-center gap-2"
-              >
-                {autoGenerating ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}><Sparkles className="w-4 h-4" /></motion.div> : <><Sparkles className="w-4 h-4" /> Criar e Publicar Agora</>}
-              </Button>
-            </Card>
-          </div>
-
           {isEditing && (
             <Card className="p-8 space-y-6">
               <h2 className="text-2xl font-bold">{currentPost.id ? 'Editar Artigo' : 'Criar Novo Artigo'}</h2>
@@ -3805,54 +3770,6 @@ const _AdminDashboard = () => {
         </>
       ) : activeTab === 'missions' ? (
         <>
-          <div className="grid md:grid-cols-2 gap-6">
-            <Card className="p-6 bg-primary/5 border-primary/20 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 text-primary">
-                  <Sparkles className="w-6 h-6" />
-                  <h3 className="font-bold uppercase tracking-widest text-sm">Gerador Assistido (Missão)</h3>
-                </div>
-                <p className="text-xs text-text-muted">Defina um tema e eu crio os detalhes da missão para você.</p>
-                <div className="relative">
-                  <input 
-                    type="text" 
-                    value={aiMissionPrompt}
-                    onChange={(e) => setAiMissionPrompt(e.target.value)}
-                    placeholder="Ex: Gentileza urbana"
-                    className="w-full bg-slate-900 border-2 border-slate-800 rounded-xl pl-4 pr-4 py-3 focus:border-primary outline-none transition-all text-sm"
-                  />
-                </div>
-              </div>
-              <Button 
-                onClick={handleSeedSpecificMission} 
-                disabled={aiMissionLoading}
-                className="mt-4 w-full h-12 bg-primary flex items-center justify-center gap-2"
-              >
-                {aiMissionLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}><Sparkles className="w-4 h-4" /></motion.div> : <><Sparkles className="w-4 h-4" /> Semear Desafio VIP</>}
-              </Button>
-            </Card>
-
-            <Card className="p-6 bg-secondary/5 border-secondary/20 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 text-secondary">
-                  <Sparkles className="w-6 h-6" />
-                  <h3 className="font-bold uppercase tracking-widest text-sm">Gerador 1-Clique (Missão)</h3>
-                </div>
-                <p className="text-xs text-text-muted">Eu crio e ativo uma missão surpresa agora mesmo.</p>
-                <div className="h-[46px] flex items-center justify-center border-2 border-dashed border-slate-800 rounded-xl text-[10px] text-text-muted font-bold uppercase tracking-widest">
-                  Bot de Missões Ativo
-                </div>
-              </div>
-              <Button 
-                onClick={handleAutoGenerateMission} 
-                disabled={autoGeneratingMission}
-                className="mt-4 w-full h-12 bg-secondary flex items-center justify-center gap-2"
-              >
-                {autoGeneratingMission ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}><Sparkles className="w-4 h-4" /></motion.div> : <><Sparkles className="w-4 h-4" /> Criar Missão Agora</>}
-              </Button>
-            </Card>
-          </div>
-
           {isEditing && (
             <Card className="p-8 space-y-6">
               <h2 className="text-2xl font-bold">{currentMission.id ? 'Editar Missão' : 'Criar Nova Missão'}</h2>
