@@ -57,6 +57,7 @@ function mapRow(row: any, kind: string, principal?: AppPrincipal | null) {
   if (!row) return null;
   if (kind === "users") return mapProfile(row, principal as AppPrincipal);
   const value = camelize(row);
+  if (Object.prototype.hasOwnProperty.call(value, "timestamp")) value.timestamp = Number(value.timestamp);
   if (kind === "entries") value.uid = row.user_id;
   if (kind === "comments") value.userId = row.user_id;
   if (kind === "completions") {
@@ -259,18 +260,13 @@ async function createEntry(pathParts: string[], data: Record<string, unknown>, p
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");
+
+
     const now = Date.now();
     const entry = await client.query(
       `INSERT INTO entries (user_id, content, date, timestamp)
        VALUES ($1, $2, NOW(), $3) RETURNING *`,
       [uid, content, now],
-    );
-
-    await client.query(
-      `INSERT INTO users (id, email, display_name)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (id) DO NOTHING`,
-      [uid, principal.email ?? null, String(principal.name || principal.email?.split("@")[0] || "Utilizador")],
     );
 
     await client.query(
@@ -331,6 +327,13 @@ async function completeActivity(pathParts: string[], data: Record<string, unknow
         throw Object.assign(new Error("Este exercício já não está disponível."), { statusCode: 404 });
       }
     }
+
+    await client.query(
+      `INSERT INTO users (id, email, display_name)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (id) DO NOTHING`,
+      [uid, principal.email ?? null, String(principal.name || principal.email?.split("@")[0] || "Utilizador")],
+    );
 
     const inserted = await client.query(
       `INSERT INTO completions (user_id, reference_id, type, timestamp)
