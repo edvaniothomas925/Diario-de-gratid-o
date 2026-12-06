@@ -1714,7 +1714,7 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
               </div>
               <label className="absolute -bottom-2 -right-2 w-10 h-10 bg-secondary text-white rounded-xl shadow-lg border-2 border-bg flex items-center justify-center cursor-pointer hover:bg-secondary/90 transition-colors">
                 <Camera className="w-5 h-5" />
-                <input type="file" className="hidden" accept="image/*" onChange={handleAvatarUpload} />
+                <input type="file" className="hidden" accept="image/png,image/jpeg,image/webp" onChange={handleAvatarUpload} />
               </label>
             </div>
             <div className="text-center md:text-left">
