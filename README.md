@@ -1,6 +1,6 @@
 # Diário da Gratidão
 
-Aplicação React + Vite + PWA com Neon Postgres, Neon Managed Auth, Cloudflare Images e funções serverless na Vercel.
+Aplicação React + Vite + PWA com Neon Postgres, Neon Managed Auth, Cloudflare Images, Workers AI e funções serverless na Vercel.
 
 ## Arquitetura
 
@@ -9,7 +9,7 @@ Aplicação React + Vite + PWA com Neon Postgres, Neon Managed Auth, Cloudflare 
 - **Backend:** funções serverless Node.js em `/api` na Vercel.
 - **Base de dados:** Neon Postgres. O browser nunca recebe a ligação SQL nem credenciais.
 - **Imagens:** Cloudflare Images para novos uploads de avatares. O Neon guarda apenas o URL de entrega.
-- **IA:** Gemini chamado por `/api/ai`; a chave fica exclusivamente no servidor.
+- **IA:** Cloudflare Workers AI chamado por `/api/ai`; o token fica exclusivamente no servidor.
 
 ## Desenvolvimento local
 
@@ -49,9 +49,9 @@ https://diario-gratidao.vercel.app
 
 O domínio de produção já está na lista de trusted domains do Neon Auth. Para outros domínios de preview, adiciona a origem exata no Neon antes de testar OAuth.
 
-## Cloudflare Images
+## Cloudflare Images e Workers AI
 
-`/api/avatar` recebe o upload autenticado, valida o tipo e o tamanho do ficheiro, chama a API Cloudflare Images e devolve o URL público da variante. O token nunca chega ao browser. O token Cloudflare precisa da permissão **Images Write** para a conta configurada. Os avatares antigos guardados como Base64 continuam legíveis; os novos uploads passam a usar URL Cloudflare.
+`/api/avatar` recebe o upload autenticado, valida o tipo e o tamanho do ficheiro, chama a API Cloudflare Images e devolve o URL público da variante. O token nunca chega ao browser. O token usado para uploads precisa da permissão **Images Write**. O endpoint `/api/ai` chama o REST API de Workers AI com o modelo configurado no servidor. O token de IA precisa da permissão **Workers AI Read**; pode ser um token separado em `CLOUDFLARE_AI_API_TOKEN` ou o mesmo token de Images, desde que tenha ambas as permissões. O token nunca chega ao browser. Os avatares antigos guardados como Base64 continuam legíveis; os novos uploads passam a usar URL Cloudflare.
 
 ## Variáveis de ambiente na Vercel
 
@@ -60,10 +60,11 @@ Define pelo menos:
 - `DATABASE_URL` (Sensitive): ligação Neon pooled.
 - `NEON_AUTH_BASE_URL` e `NEON_AUTH_JWKS_URL`: endpoints públicos do Neon Auth, usados pelo backend.
 - `VITE_NEON_AUTH_URL`: URL pública do Neon Auth, usada pelo frontend.
-- `CLOUDFLARE_API_TOKEN` (Sensitive): token Cloudflare com Images Write.
+- `CLOUDFLARE_API_TOKEN` (Sensitive): token Cloudflare com Images Write e Workers AI Read, se for partilhado entre os serviços.
+- `CLOUDFLARE_AI_API_TOKEN` (Sensitive, opcional): token separado com Workers AI Read; se não existir, o backend reutiliza `CLOUDFLARE_API_TOKEN`.
+- `CLOUDFLARE_AI_MODEL` (opcional): modelo Workers AI; por omissão usa `@cf/meta/llama-3.3-70b-instruct-fp8-fast`.
 - `CLOUDFLARE_ACCOUNT_ID` (Sensitive): identificador da conta Cloudflare.
 - `ADMIN_EMAILS`: e-mails separados por vírgulas. Cada e-mail precisa estar verificado pelo Neon Auth.
-- `GEMINI_API_KEY` (Sensitive): chave Gemini exclusiva do backend.
 
 `DIRECT_URL`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_PROJECT_ID` e `FIRESTORE_DATABASE_ID` são usados localmente apenas para migração/importação de dados antigos. Não são necessários para os pedidos normais da aplicação.
 
