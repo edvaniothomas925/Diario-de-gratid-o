@@ -1,7 +1,7 @@
 import React, { useState, useEffect, memo, useCallback, useMemo, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
 import { db } from './firebase';
-import { authClient, getNeonAuthToken } from './lib/neon-auth';
+import { authClient, getNeonAuthToken, isNeonAuthConfigured } from './lib/neon-auth';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Type } from "@google/genai";
 
@@ -4293,6 +4293,13 @@ export default function App() {
     let stopped = false;
 
     const syncAuthSession = async () => {
+      if (!isNeonAuthConfigured) {
+        if (!stopped) {
+          setUser(null);
+          setLoading(false);
+        }
+        return;
+      }
       try {
         const result = await authClient.getSession();
         const authUser = result.data?.user as {
