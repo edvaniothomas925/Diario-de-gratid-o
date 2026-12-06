@@ -4,7 +4,7 @@ import { auth, db } from './firebase';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { GoogleGenAI, Type } from "@google/genai";
 import { onAuthStateChanged, signInAnonymously, updateProfile, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
-import { doc, getDoc, setDoc, collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocFromServer, deleteDoc, limit, getDocs, startAfter, where } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocFromServer, deleteDoc, limit, getDocs, startAfter, where } from './lib/firestore-api';
 import { motion, AnimatePresence } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
 import { useEditor, EditorContent } from '@tiptap/react';
@@ -23,14 +23,35 @@ import { ptBR } from 'date-fns/locale';
 import { cn } from './lib/utils';
 import { toPng } from 'html-to-image';
 
-const getAI = () => {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    console.warn("GEMINI_API_KEY is not defined in environment variables.");
-    return null;
-  }
-  return new GoogleGenAI({ apiKey });
-};
+const getAI = () => ({
+  models: {
+    generateContent: async ({ model, contents, config }: {
+      model?: string;
+      contents: string;
+      config?: Record<string, unknown>;
+    }) => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) throw new Error("AUTH_REQUIRED");
+
+      const token = await currentUser.getIdToken();
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify({ model, contents, config }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(typeof result.error === "string" ? result.error : "Falha ao comunicar com a IA.");
+      }
+      return { text: result.text || "" };
+    },
+  },
+});
 
 // --- Error Handling ---
 enum OperationType {
@@ -4243,7 +4264,7 @@ export default function App() {
       if (firebaseUser) {
         const userRef = doc(db, 'users', firebaseUser.uid);
         unsubscribeUser = onSnapshot(userRef, async (docSnap) => {
-          const isAdminEmail = firebaseUser.email === "edvaniothomas925@gmail.com";
+          const isAdminEmail = false; // A autorização de administrador é determinada pela API da Vercel.
           
           try {
             if (docSnap.exists()) {
