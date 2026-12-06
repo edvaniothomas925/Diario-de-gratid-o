@@ -1,10 +1,10 @@
 import { createAuthClient } from "@neon/neon-js/auth";
 
-const authUrl = import.meta.env.VITE_NEON_AUTH_URL;
-if (!authUrl) {
-  throw new Error("VITE_NEON_AUTH_URL não está configurada.");
-}
+export const isNeonAuthConfigured = Boolean(import.meta.env.VITE_NEON_AUTH_URL);
+const authUrl = import.meta.env.VITE_NEON_AUTH_URL || "https://neon-auth-not-configured.invalid";
 
+// The fallback keeps Vercel Preview builds renderable when Neon production-only
+// variables are not present. Authentication methods fail explicitly until configured.
 export const authClient = createAuthClient(authUrl);
 
 type SessionWithJwt = {
@@ -13,6 +13,11 @@ type SessionWithJwt = {
 };
 
 export async function getNeonAuthToken(required = true): Promise<string | null> {
+  if (!isNeonAuthConfigured) {
+    if (!required) return null;
+    throw new Error("NEON_AUTH_NOT_CONFIGURED");
+  }
+
   try {
     const result = await authClient.getSession();
     const session = result.data?.session as unknown as SessionWithJwt | undefined;
