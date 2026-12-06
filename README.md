@@ -10,6 +10,7 @@ Aplicação React + Vite + PWA com Neon Postgres, Neon Managed Auth, Cloudflare 
 - **Base de dados:** Neon Postgres. O browser nunca recebe a ligação SQL nem credenciais.
 - **Imagens:** Cloudflare Images para novos uploads de avatares. O Neon guarda apenas o URL de entrega.
 - **IA:** Cloudflare Workers AI chamado por `/api/ai`; o token fica exclusivamente no servidor.
+- **Assistente editorial:** a área Admin usa `/api/admin/content-assistant` para preparar rascunhos de artigos e missões com Workers AI. Apenas administradores verificados podem gerar ou publicar; os rascunhos são revistos e publicados por confirmação explícita.
 
 ## Desenvolvimento local
 
