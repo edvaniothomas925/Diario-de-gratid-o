@@ -33,11 +33,10 @@ Adiciona em **Project Settings → Environment Variables**, nos ambientes necess
 - `DATABASE_URL`: Neon connection string pooled.
 - `FIREBASE_SERVICE_ACCOUNT_JSON`: JSON completo da service account Firebase. Marca como **Sensitive**.
 - `FIREBASE_PROJECT_ID`: ID do projeto Firebase usado no Authentication.
-- `FIRESTORE_DATABASE_ID`: só para executar o importador da base Firestore antiga; não é necessário para as funções normais.
 - `ADMIN_EMAILS`: e-mails administrativos separados por vírgulas. Os e-mails têm de estar verificados no Firebase.
 - `GEMINI_API_KEY`: chave Gemini, usada exclusivamente pelo backend. Marca como **Sensitive**.
 
-`DIRECT_URL` só é necessária no ambiente onde executas `npm run db:migrate`; não é necessária para os pedidos normais da aplicação.
+`DIRECT_URL` e `FIRESTORE_DATABASE_ID` são usadas localmente para migrar/importar os dados; não são necessárias para os pedidos normais da aplicação.
 
 ## Segurança aplicada
 
