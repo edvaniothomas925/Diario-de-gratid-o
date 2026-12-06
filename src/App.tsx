@@ -1,10 +1,11 @@
 import React, { useState, useEffect, memo, useCallback, useMemo, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
-import { auth, db } from './firebase';
+import { db } from './firebase';
+import { authClient, getNeonAuthToken, isNeonAuthConfigured } from './lib/neon-auth';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { GoogleGenAI, Type } from "@google/genai";
-import { onAuthStateChanged, signInAnonymously, updateProfile, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
-import { doc, getDoc, setDoc, collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocFromServer, deleteDoc, limit, getDocs, startAfter, where } from 'firebase/firestore';
+const Type = { OBJECT: "OBJECT", STRING: "STRING", NUMBER: "NUMBER", ARRAY: "ARRAY" } as const;
+
+import { doc, getDoc, setDoc, collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocFromServer, deleteDoc, limit, getDocs, startAfter, where } from './lib/firestore-api';
 import { motion, AnimatePresence } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
 import { useEditor, EditorContent } from '@tiptap/react';
@@ -22,15 +23,37 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from './lib/utils';
 import { toPng } from 'html-to-image';
+import AdminContentAssistant from './components/AdminContentAssistant';
 
-const getAI = () => {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    console.warn("GEMINI_API_KEY is not defined in environment variables.");
-    return null;
-  }
-  return new GoogleGenAI({ apiKey });
-};
+const GOOGLE_OAUTH_ENABLED = import.meta.env.VITE_GOOGLE_OAUTH_ENABLED === 'true';
+
+const getAI = () => ({
+  models: {
+    generateContent: async ({ model, contents, config }: {
+      model?: string;
+      contents: string;
+      config?: Record<string, unknown>;
+    }) => {
+      const token = await getNeonAuthToken(true);
+      if (!token) throw new Error("AUTH_REQUIRED");
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify({ model, contents, config }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(typeof result.error === "string" ? result.error : "Falha ao comunicar com a IA.");
+      }
+      return { text: result.text || "" };
+    },
+  },
+});
 
 // --- Error Handling ---
 enum OperationType {
@@ -58,15 +81,15 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
+      userId: undefined,
+      email: undefined,
+      emailVerified: undefined,
+      isAnonymous: false,
     },
     operationType,
     path
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  console.error('API Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
 
@@ -166,7 +189,7 @@ const ConnectionStatus = () => {
           exit={{ height: 0, opacity: 0 }}
           className="bg-amber-500 text-white text-[10px] font-bold py-1 px-4 text-center uppercase tracking-widest flex items-center justify-center gap-2"
         >
-          <AlertTriangle className="w-3 h-3" /> Você está offline. As alterações serão salvas localmente.
+          <AlertTriangle className="w-3 h-3" /> Estás offline. Reconecta à internet para sincronizar o diário; os registos ainda não foram enviados.
         </motion.div>
       )}
     </AnimatePresence>
@@ -1472,7 +1495,7 @@ const AIAchievementSuggester = ({ user, entriesCount, completionsCount }: { user
       const ai = getAI();
       if (!ai) throw new Error("AI not configured");
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Analise as estatísticas deste usuário do Diário da Gratidão e sugira uma "Próxima Conquista Personalizada" desafiadora mas alcançável. 
         Dados: ${entriesCount} registros, ${user.streak} dias de sequência, ${user.points} pontos, ${completionsCount} missões.
         Responda em JSON: { "name": "Nome Curto", "desc": "Descrição do desafio", "icon": "Emoji" }`,
@@ -1577,9 +1600,7 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
     try {
       const userRef = doc(db, 'users', user.uid);
       await setDoc(userRef, { displayName: newName }, { merge: true });
-      if (auth.currentUser) {
-        await updateProfile(auth.currentUser, { displayName: newName });
-      }
+      // Display name is maintained in the application profile table.
       showToast('Nome atualizado com sucesso!', 'success');
       setIsEditing(false);
     } catch (err) {
@@ -1605,11 +1626,28 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
     reader.onloadend = async () => {
       const base64String = reader.result as string;
       try {
-        const userRef = doc(db, 'users', user.uid);
-        await setDoc(userRef, { avatarUrl: base64String }, { merge: true });
-        if (auth.currentUser) {
-          await updateProfile(auth.currentUser, { photoURL: base64String });
+        const token = await getNeonAuthToken(true);
+        if (!token) throw new Error('AUTH_REQUIRED');
+
+        const response = await fetch('/api/avatar', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          credentials: 'same-origin',
+          cache: 'no-store',
+          body: JSON.stringify({ image: base64String }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || typeof result.url !== 'string') {
+          throw new Error(result.error || 'Não foi possível guardar a imagem.');
         }
+
+        const userRef = doc(db, 'users', user.uid);
+        await setDoc(userRef, { avatarUrl: result.url }, { merge: true });
+        // Avatar URL is maintained in the application profile table.
+        showToast('Fotografia atualizada!', 'success');
       } catch (err) {
         console.error('Erro ao carregar avatar:', err);
         handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
@@ -1679,7 +1717,7 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
               </div>
               <label className="absolute -bottom-2 -right-2 w-10 h-10 bg-secondary text-white rounded-xl shadow-lg border-2 border-bg flex items-center justify-center cursor-pointer hover:bg-secondary/90 transition-colors">
                 <Camera className="w-5 h-5" />
-                <input type="file" className="hidden" accept="image/*" onChange={handleAvatarUpload} />
+                <input type="file" className="hidden" accept="image/png,image/jpeg,image/webp" onChange={handleAvatarUpload} />
               </label>
             </div>
             <div className="text-center md:text-left">
@@ -2090,7 +2128,7 @@ const AIInsights = ({ entries }: { entries: Entry[] }) => {
       const ai = getAI();
       if (!ai) throw new Error("AI not configured");
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Analise as seguintes entradas de diário de gratidão de um usuário e forneça uma reflexão curta (máximo 300 caracteres), inspiradora e positiva sobre o estado emocional e os temas recorrentes. Seja como um mentor atencioso.\n\nEntradas:\n${recentContent}`,
       });
 
@@ -2338,7 +2376,11 @@ const _LandingPage = () => {
   );
 };
 
-const LoginPage = ({ onLogin }: { onLogin: (email: string, password: string, isSignUp: boolean, name?: string) => Promise<void> }) => {
+const LoginPage = ({ onLogin, onGoogleLogin, googleEnabled }: {
+  onLogin: (email: string, password: string, isSignUp: boolean, name?: string) => Promise<void>;
+  onGoogleLogin: () => Promise<void>;
+  googleEnabled: boolean;
+}) => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -2346,6 +2388,18 @@ const LoginPage = ({ onLogin }: { onLogin: (email: string, password: string, isS
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const handleGoogleAttempt = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      await onGoogleLogin();
+    } catch (err: any) {
+      console.error('Google sign-in failed:', err);
+      setError(err.message || 'Não foi possível entrar com Google. Tenta novamente.');
+      setLoading(false);
+    }
+  };
 
   const handleLoginAttempt = async () => {
     if (!email.trim() || !password.trim() || (isSignUp && !name.trim())) {
@@ -2358,13 +2412,13 @@ const LoginPage = ({ onLogin }: { onLogin: (email: string, password: string, isS
       await onLogin(email, password, isSignUp, name);
     } catch (err: any) {
       console.error('Auth error:', err);
-      if (err.code === 'auth/email-already-in-use') {
+      if (err.code === 'USER_ALREADY_EXISTS' || err.code === 'user_already_exists') {
         setError('Este e-mail já está em uso.');
-      } else if (err.code === 'auth/invalid-credential') {
+      } else if (err.code === 'INVALID_CREDENTIALS' || err.code === 'invalid_credentials') {
         setError('E-mail ou senha incorretos.');
-      } else if (err.code === 'auth/weak-password') {
-        setError('A senha deve ter pelo menos 6 caracteres.');
-      } else if (err.code === 'auth/invalid-email') {
+      } else if (err.code === 'PASSWORD_TOO_SHORT' || err.code === 'password_too_short') {
+        setError('A senha deve ter pelo menos 8 caracteres.');
+      } else if (err.code === 'INVALID_EMAIL' || err.code === 'invalid_email') {
         setError('E-mail inválido.');
       } else {
         setError(err.message || 'Ocorreu um erro na autenticação.');
@@ -2459,6 +2513,28 @@ const LoginPage = ({ onLogin }: { onLogin: (email: string, password: string, isS
               >
                 {error}
               </motion.div>
+            )}
+
+            {googleEnabled && (
+              <>
+                <Button
+                  variant="secondary"
+                  className="w-full py-3 text-base mt-2 border-2 border-slate-300"
+                  disabled={loading}
+                  onClick={handleGoogleAttempt}
+                >
+                  <span className="inline-flex items-center justify-center gap-3">
+                    <span className="font-black text-xl">G</span>
+                    Continuar com Google
+                  </span>
+                </Button>
+
+                <div className="flex items-center gap-3 text-[10px] text-text-muted font-bold uppercase tracking-widest">
+                  <span className="h-px flex-1 bg-border-theme" />
+                  ou usa o teu e-mail
+                  <span className="h-px flex-1 bg-border-theme" />
+                </div>
+              </>
             )}
 
             <Button
@@ -2643,20 +2719,7 @@ const _DiaryApp = ({ user, installPrompt, onInstall }: {
         timestamp: Date.now()
       });
       
-      const userRef = doc(db, 'users', user.uid);
-      const today = format(new Date(), 'yyyy-MM-dd');
-      if (user.lastEntryDate !== today) {
-        try {
-          await setDoc(userRef, {
-            ...user,
-            streak: (user.lastEntryDate === format(new Date(Date.now() - 86400000), 'yyyy-MM-dd')) ? user.streak + 1 : 1,
-            lastEntryDate: today
-          }, { merge: true });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
-        }
-      }
-      
+
       showToast('Momento de gratidão salvo com sucesso! ✨', 'success');
       setNewEntry('');
     } catch (err) {
@@ -3052,7 +3115,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Gere um artigo completo sobre "${aiPrompt}" para um blog de gratidão e bem-estar.`,
         config: {
           responseMimeType: "application/json",
@@ -3092,7 +3155,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Gere um artigo completo e criativo para um blog de gratidão e bem-estar. Escolha um tema relevante e inspirador por conta própria.`,
         config: {
           responseMimeType: "application/json",
@@ -3133,7 +3196,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Gere uma missão de gratidão ou bem-estar baseada no tema: "${aiMissionPrompt}".`,
         config: {
           responseMimeType: "application/json",
@@ -3175,7 +3238,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Gere uma missão inspiradora baseada no tema: "${prompt}".`,
         config: {
           responseMimeType: "application/json",
@@ -3212,7 +3275,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Crie uma missão criativa e impactante de gratidão ou bem-estar. Escolha o tema por conta própria.`,
         config: {
           responseMimeType: "application/json",
@@ -3249,7 +3312,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Gere um exercício prático de gratidão baseado no tema: "${aiExercisePrompt}".`,
         config: {
           responseMimeType: "application/json",
@@ -3290,7 +3353,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Crie um exercício prático de gratidão criativo e profundo. Escolha o tema por conta própria.`,
         config: {
           responseMimeType: "application/json",
@@ -3327,7 +3390,7 @@ const _AdminDashboard = () => {
       const ai = getAI();
       if (!ai) return;
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Como especialista em gamificação e bem-estar, gere 3 novas ideias de "Conquistas" (badges) baseadas no tema: "${aiAchievementPrompt}".
         Cada conquista deve ser criativa e motivadora.
         Responda em JSON: { "achievements": [ { "name": "Nome", "desc": "Como ganhar", "icon": "Emoji" } ] }`,
@@ -3373,7 +3436,7 @@ const _AdminDashboard = () => {
       const randomTheme = themes[Math.floor(Math.random() * themes.length)];
       
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: "cloudflare-workers-ai",
         contents: `Como mestre de gamificação, crie 1 conquista sensacional sobre o tema "${randomTheme}".
         O nome deve ser curto e impactante. O ícone deve ser um Emoji condizente.
         Responda APENAS o JSON: { "name": "Nome", "desc": "Critério para ganhar", "icon": "Emoji" }`,
@@ -3588,56 +3651,20 @@ const _AdminDashboard = () => {
         )}
       </div>
 
+      {(activeTab === 'posts' || activeTab === 'missions') && (
+        <AdminContentAssistant
+          onPublished={async () => {
+            if (activeTab === 'posts') await fetchPostsAdmin(true);
+            if (activeTab === 'missions') {
+              const snapshot = await getDocs(collection(db, 'missions'));
+              setMissions(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Mission)));
+            }
+          }}
+        />
+      )}
+
       {activeTab === 'posts' ? (
         <>
-          <div className="grid md:grid-cols-2 gap-6">
-            <Card className="p-6 bg-secondary/5 border-secondary/20 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 text-secondary">
-                  <Sparkles className="w-6 h-6" />
-                  <h3 className="font-bold uppercase tracking-widest text-sm">Gerador Assistido (Artigo)</h3>
-                </div>
-                <p className="text-xs text-text-muted">Você escolhe o tema e eu escrevo o conteúdo para você revisar.</p>
-                <div className="relative">
-                  <input 
-                    type="text" 
-                    value={aiPrompt}
-                    onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder="Ex: Gratidão no trabalho"
-                    className="w-full bg-slate-900 border-2 border-slate-800 rounded-xl pl-4 pr-4 py-3 focus:border-secondary outline-none transition-all text-sm"
-                  />
-                </div>
-              </div>
-              <Button 
-                onClick={handleGenerateAI} 
-                disabled={aiLoading || !aiPrompt.trim()}
-                className="mt-4 w-full h-12 flex items-center justify-center gap-2"
-              >
-                {aiLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}><Sparkles className="w-4 h-4" /></motion.div> : <><Sparkles className="w-4 h-4" /> Gerar Rascunho</>}
-              </Button>
-            </Card>
-
-            <Card className="p-6 bg-primary/5 border-primary/20 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 text-primary">
-                  <Sparkles className="w-6 h-6" />
-                  <h3 className="font-bold uppercase tracking-widest text-sm">Gerador 1-Clique (Artigo)</h3>
-                </div>
-                <p className="text-xs text-text-muted">Eu escolho o tema, escrevo tudo e publico instantaneamente para você.</p>
-                <div className="h-[46px] flex items-center justify-center border-2 border-dashed border-slate-800 rounded-xl text-[10px] text-text-muted font-bold uppercase tracking-widest">
-                  Modo Automático Ativado
-                </div>
-              </div>
-              <Button 
-                onClick={handleAutoGenerate} 
-                disabled={autoGenerating}
-                className="mt-4 w-full h-12 bg-primary flex items-center justify-center gap-2"
-              >
-                {autoGenerating ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}><Sparkles className="w-4 h-4" /></motion.div> : <><Sparkles className="w-4 h-4" /> Criar e Publicar Agora</>}
-              </Button>
-            </Card>
-          </div>
-
           {isEditing && (
             <Card className="p-8 space-y-6">
               <h2 className="text-2xl font-bold">{currentPost.id ? 'Editar Artigo' : 'Criar Novo Artigo'}</h2>
@@ -3743,54 +3770,6 @@ const _AdminDashboard = () => {
         </>
       ) : activeTab === 'missions' ? (
         <>
-          <div className="grid md:grid-cols-2 gap-6">
-            <Card className="p-6 bg-primary/5 border-primary/20 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 text-primary">
-                  <Sparkles className="w-6 h-6" />
-                  <h3 className="font-bold uppercase tracking-widest text-sm">Gerador Assistido (Missão)</h3>
-                </div>
-                <p className="text-xs text-text-muted">Defina um tema e eu crio os detalhes da missão para você.</p>
-                <div className="relative">
-                  <input 
-                    type="text" 
-                    value={aiMissionPrompt}
-                    onChange={(e) => setAiMissionPrompt(e.target.value)}
-                    placeholder="Ex: Gentileza urbana"
-                    className="w-full bg-slate-900 border-2 border-slate-800 rounded-xl pl-4 pr-4 py-3 focus:border-primary outline-none transition-all text-sm"
-                  />
-                </div>
-              </div>
-              <Button 
-                onClick={handleSeedSpecificMission} 
-                disabled={aiMissionLoading}
-                className="mt-4 w-full h-12 bg-primary flex items-center justify-center gap-2"
-              >
-                {aiMissionLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}><Sparkles className="w-4 h-4" /></motion.div> : <><Sparkles className="w-4 h-4" /> Semear Desafio VIP</>}
-              </Button>
-            </Card>
-
-            <Card className="p-6 bg-secondary/5 border-secondary/20 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 text-secondary">
-                  <Sparkles className="w-6 h-6" />
-                  <h3 className="font-bold uppercase tracking-widest text-sm">Gerador 1-Clique (Missão)</h3>
-                </div>
-                <p className="text-xs text-text-muted">Eu crio e ativo uma missão surpresa agora mesmo.</p>
-                <div className="h-[46px] flex items-center justify-center border-2 border-dashed border-slate-800 rounded-xl text-[10px] text-text-muted font-bold uppercase tracking-widest">
-                  Bot de Missões Ativo
-                </div>
-              </div>
-              <Button 
-                onClick={handleAutoGenerateMission} 
-                disabled={autoGeneratingMission}
-                className="mt-4 w-full h-12 bg-secondary flex items-center justify-center gap-2"
-              >
-                {autoGeneratingMission ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}><Sparkles className="w-4 h-4" /></motion.div> : <><Sparkles className="w-4 h-4" /> Criar Missão Agora</>}
-              </Button>
-            </Card>
-          </div>
-
           {isEditing && (
             <Card className="p-8 space-y-6">
               <h2 className="text-2xl font-bold">{currentMission.id ? 'Editar Missão' : 'Criar Nova Missão'}</h2>
@@ -4227,65 +4206,91 @@ export default function App() {
         await getDocFromServer(doc(db, 'test', 'connection'));
       } catch (error) {
         if (error instanceof Error && error.message.includes('the client is offline')) {
-          console.error("Please check your Firebase configuration. The client is offline.");
+          console.error("Não foi possível contactar o backend Neon da aplicação.");
         }
       }
     };
     testConnection();
 
     let unsubscribeUser: (() => void) | null = null;
-    const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
-      if (unsubscribeUser) {
-        unsubscribeUser();
-        unsubscribeUser = null;
-      }
+    let observedAuthUserId: string | null = null;
+    let stopped = false;
 
-      if (firebaseUser) {
-        const userRef = doc(db, 'users', firebaseUser.uid);
+    const syncAuthSession = async () => {
+      if (!isNeonAuthConfigured) {
+        if (!stopped) {
+          setUser(null);
+          setLoading(false);
+        }
+        return;
+      }
+      try {
+        const result = await authClient.getSession();
+        const authUser = result.data?.user as {
+          id: string;
+          name?: string | null;
+          email?: string | null;
+          image?: string | null;
+        } | undefined;
+
+        if (!result.data?.session || !authUser?.id) {
+          if (observedAuthUserId !== null) {
+            unsubscribeUser?.();
+            unsubscribeUser = null;
+            observedAuthUserId = null;
+          }
+          if (!stopped) setUser(null);
+          if (!stopped) setLoading(false);
+          return;
+        }
+
+        if (observedAuthUserId === authUser.id) return;
+        unsubscribeUser?.();
+        observedAuthUserId = authUser.id;
+
+        const userRef = doc(db, 'users', authUser.id);
         unsubscribeUser = onSnapshot(userRef, async (docSnap) => {
-          const isAdminEmail = firebaseUser.email === "edvaniothomas925@gmail.com";
-          
           try {
             if (docSnap.exists()) {
-              const userData = docSnap.data() as UserProfile;
-              if (isAdminEmail && userData.role !== 'admin') {
-                const updatedUser = { ...userData, role: 'admin' };
-                await setDoc(userRef, updatedUser);
-                setUser(updatedUser);
-              } else {
-                setUser(userData);
-              }
+              setUser(docSnap.data() as UserProfile);
             } else {
               const newUser = {
-                uid: firebaseUser.uid,
-                displayName: firebaseUser.displayName || 'Usuário',
-                avatarUrl: firebaseUser.photoURL || null,
+                uid: authUser.id,
+                displayName: authUser.name || authUser.email?.split('@')[0] || 'Utilizador',
+                avatarUrl: authUser.image || null,
                 streak: 0,
                 points: 0,
                 lastEntryDate: null,
-                role: isAdminEmail ? 'admin' : 'user'
+                role: 'user'
               };
               await setDoc(userRef, newUser);
-              setUser(newUser);
+              const createdProfile = await getDoc(userRef);
+              if (!stopped) setUser(createdProfile.exists() ? createdProfile.data() as UserProfile : newUser);
             }
           } catch (err) {
-            console.error('Error in user profile sync:', err);
+            console.error('Neon API profile sync error:', err);
           } finally {
-            setLoading(false);
+            if (!stopped) setLoading(false);
           }
         }, (err) => {
-          console.error('Firestore onSnapshot error:', err);
-          setLoading(false);
+          console.error('Neon API profile sync error:', err);
+          if (!stopped) setLoading(false);
         });
-      } else {
-        setUser(null);
-        setLoading(false);
+      } catch (err) {
+        console.error('Neon Auth session check failed:', err);
+        if (!stopped) setLoading(false);
       }
-    });
+    };
+
+    void syncAuthSession();
+    const sessionRefresh = window.setInterval(() => void syncAuthSession(), 15000);
+    window.addEventListener('focus', syncAuthSession);
 
     return () => {
-      unsubscribeAuth();
-      if (unsubscribeUser) unsubscribeUser();
+      stopped = true;
+      window.clearInterval(sessionRefresh);
+      window.removeEventListener('focus', syncAuthSession);
+      unsubscribeUser?.();
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     };
   }, []);
@@ -4293,35 +4298,33 @@ export default function App() {
   const handleLogin = async (email: string, password: string, isSignUp: boolean, name?: string) => {
     try {
       if (isSignUp) {
-        const cred = await createUserWithEmailAndPassword(auth, email, password);
-        if (name) {
-          await updateProfile(cred.user, { displayName: name });
-        }
-        const newUser = {
-          uid: cred.user.uid,
-          displayName: name || email.split('@')[0],
-          streak: 0,
-          points: 0,
-          lastEntryDate: null,
-          role: 'user'
-        };
-        try {
-          await setDoc(doc(db, 'users', cred.user.uid), newUser);
-          setUser(newUser);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `users/${cred.user.uid}`);
-        }
+        await authClient.signUp.email({
+          name: name?.trim() || email.split('@')[0],
+          email: email.trim(),
+          password,
+        });
       } else {
-        await signInWithEmailAndPassword(auth, email, password);
-        // User state will be updated by onAuthStateChanged
+        await authClient.signIn.email({ email: email.trim(), password });
       }
-    } catch (err: any) {
-      console.error('Login failed:', err);
+      // The Neon session watcher loads the profile and preserves imported records.
+    } catch (err) {
+      console.error('Neon Auth login failed:', err);
       throw err;
     }
   };
 
-  const handleLogout = () => auth.signOut();
+  const handleGoogleLogin = async () => {
+    await authClient.signIn.social({
+      provider: 'google',
+      callbackURL: `${window.location.origin}/app`,
+      errorCallbackURL: `${window.location.origin}/app`,
+    });
+  };
+
+  const handleLogout = async () => {
+    await authClient.signOut();
+    setUser(null);
+  };
 
   if (loading) {
     return <LoadingPage />;
@@ -4462,7 +4465,7 @@ export default function App() {
               <Route 
                 path="/app" 
                 element={
-                  user ? <DiaryApp user={user} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <LoginPage onLogin={handleLogin} />
+                  user ? <DiaryApp user={user} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <LoginPage onLogin={handleLogin} onGoogleLogin={handleGoogleLogin} googleEnabled={GOOGLE_OAUTH_ENABLED} />
                 } 
               />
               <Route 
@@ -4571,7 +4574,7 @@ export default function App() {
               <Route 
                 path="/app/settings" 
                 element={
-                  user ? <SettingsPage user={user} onLogout={() => auth.signOut()} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <Navigate to="/app" />
+                  user ? <SettingsPage user={user} onLogout={handleLogout} installPrompt={deferredPrompt} onInstall={handleInstallClick} /> : <Navigate to="/app" />
                 } 
               />
               <Route path="*" element={<Navigate to="/" />} />
