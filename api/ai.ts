@@ -48,7 +48,7 @@ export default async function handler(req: any, res: any) {
        DO UPDATE SET request_count = ai_usage.request_count + 1
        WHERE ai_usage.request_count < $2
        RETURNING request_count`,
-      [principal.uid, quota],
+      [principal.appUid, quota],
     );
     if (!usage.rowCount) {
       return sendJson(res, 429, {
