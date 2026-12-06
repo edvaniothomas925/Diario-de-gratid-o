@@ -528,8 +528,8 @@ export default async function handler(req: any, res: any) {
     }
 
     const isPublicContactCreate = body.operation === "create" && body.path === "contacts";
-    const isPublicHealth = body.operation === "get" && body.path === "test/connection";
-    const principal = await authenticateRequest(req, !(isPublicContactCreate || isPublicHealth));
+    const isPublicRead = body.operation === "list" || body.operation === "get";
+    const principal = await authenticateRequest(req, !(isPublicContactCreate || isPublicRead));
 
     if (body.operation === "list") {
       const items = await listDocuments(body, principal);
