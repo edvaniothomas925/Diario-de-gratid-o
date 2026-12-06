@@ -69,7 +69,7 @@ export default async function handler(req: any, res: any) {
     const response = await ai.models.generateContent({
       model,
       contents,
-      config,
+      config: config as any,
     });
 
     return sendJson(res, 200, { text: response.text || "" });
