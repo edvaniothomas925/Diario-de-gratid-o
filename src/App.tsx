@@ -1599,7 +1599,7 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
     try {
       const userRef = doc(db, 'users', user.uid);
       await setDoc(userRef, { displayName: newName }, { merge: true });
-      await authClient.updateUser({ name: newName });
+      // Display name is maintained in the application profile table.
       showToast('Nome atualizado com sucesso!', 'success');
       setIsEditing(false);
     } catch (err) {
@@ -1645,7 +1645,7 @@ const SettingsPage = ({ user, onLogout, installPrompt, onInstall }: {
 
         const userRef = doc(db, 'users', user.uid);
         await setDoc(userRef, { avatarUrl: result.url }, { merge: true });
-        await authClient.updateUser({ image: result.url });
+        // Avatar URL is maintained in the application profile table.
         showToast('Fotografia atualizada!', 'success');
       } catch (err) {
         console.error('Erro ao carregar avatar:', err);
