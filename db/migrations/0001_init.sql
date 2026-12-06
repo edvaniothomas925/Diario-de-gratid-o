@@ -70,7 +70,7 @@ CREATE INDEX IF NOT EXISTS completions_user_timestamp_idx ON completions(user_id
 
 CREATE TABLE IF NOT EXISTS post_comments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  post_id UUID NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  post_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   user_name TEXT NOT NULL,
   content TEXT NOT NULL CHECK (char_length(content) BETWEEN 1 AND 2000),
