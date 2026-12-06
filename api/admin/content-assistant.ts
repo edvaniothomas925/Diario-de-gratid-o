@@ -52,7 +52,11 @@ function jsonSchema() {
 function parseGeneratedJson(value: unknown): any {
   if (typeof value !== "string") throw new Error("A IA devolveu uma resposta inválida.");
   const cleaned = value.trim().replace(/^\u0060\u0060\u0060(?:json)?\s*/i, "").replace(/\s*\u0060\u0060\u0060$/, "");
-  return JSON.parse(cleaned);
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    throw Object.assign(new Error("A IA devolveu um formato inesperado. Gera novamente."), { statusCode: 502 });
+  }
 }
 
 function validateDraft(value: any): ContentDraft {
