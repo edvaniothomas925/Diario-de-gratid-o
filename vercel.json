@@ -1,4 +1,10 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/*.ts": {
+      "includeFiles": "**/*.ts"
+    }
+  },
   "rewrites": [
     {
       "source": "/auth/callback",
