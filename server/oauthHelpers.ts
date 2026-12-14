@@ -1,21 +1,27 @@
 import crypto from 'node:crypto';
 
 const STATE_TTL_MS = 10 * 60 * 1000;
-const MAX_PENDING_STATES = 1000;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const SESSION_TTL_SHORT_MS = 24 * 60 * 60 * 1000;
 
-interface PendingStateEntry {
+interface OAuthStatePayload {
+  version: 1;
   nonceHash: string;
   expiresAt: number;
   rememberMe: boolean;
 }
 
-const globalStore = globalThis as typeof globalThis & {
-  __oauthPendingStates?: Map<string, PendingStateEntry>;
-};
+function getOAuthStateSecret(): string {
+  const secret = process.env['GOOGLE_CLIENT_SECRET'];
+  if (!secret) throw new Error('GOOGLE_CLIENT_SECRET não está configurado.');
+  return secret;
+}
 
-const pendingStates = (globalStore.__oauthPendingStates ??= new Map());
+function constantTimeEqual(left: string, right: string): boolean {
+  const leftBuffer = Buffer.from(left, 'utf8');
+  const rightBuffer = Buffer.from(right, 'utf8');
+  return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
+}
 
 export const STATE_COOKIE_NAME = 'oauth_state_nonce';
 export const SESSION_COOKIE_NAME = 'oauth_session';
@@ -57,8 +63,11 @@ export function getRedirectUri(
     return `${envUrl.replace(/\/+$/, '')}${callbackPath}`;
   }
   if (hostHeader) {
-    const proto = forwardedProto === 'https' || hostHeader.endsWith('.run.app' || '.vercel.app') ? 'https' : 'http';
-    return `${proto}://${hostHeader}${callbackPath}`;
+    const host = hostHeader.split(',')[0].trim();
+    const forwarded = forwardedProto?.split(',')[0].trim().toLowerCase();
+    const isHttps = forwarded === 'https' || host.endsWith('.run.app') || host.endsWith('.vercel.app');
+    const proto = isHttps ? 'https' : 'http';
+    return `${proto}://${host}${callbackPath}`;
   }
   return `${getAppUrl()}${callbackPath}`;
 }
@@ -68,23 +77,21 @@ export function sha256Hex(value: string): string {
 }
 
 export function createOAuthState(rememberMe = true): { state: string; nonce: string } {
-  const now = Date.now();
-  for (const [key, entry] of pendingStates.entries()) {
-    if (entry.expiresAt <= now) pendingStates.delete(key);
-  }
-  while (pendingStates.size >= MAX_PENDING_STATES) {
-    const oldestKey = pendingStates.keys().next().value;
-    if (!oldestKey) break;
-    pendingStates.delete(oldestKey);
-  }
-  const state = crypto.randomBytes(32).toString('hex');
   const nonce = crypto.randomBytes(32).toString('hex');
-  pendingStates.set(state, {
+  const payload: OAuthStatePayload = {
+    version: 1,
     nonceHash: sha256Hex(nonce),
-    expiresAt: now + STATE_TTL_MS,
+    expiresAt: Date.now() + STATE_TTL_MS,
     rememberMe,
-  });
-  return { state, nonce };
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', getOAuthStateSecret())
+    .update(encodedPayload)
+    .digest('base64url');
+
+  // State is signed and self-contained so it works across Vercel instances.
+  return { state: `${encodedPayload}.${signature}`, nonce };
 }
 
 export function consumeOAuthState(
@@ -92,17 +99,43 @@ export function consumeOAuthState(
   cookieNonce: string | undefined,
 ): { valid: boolean; rememberMe: boolean } {
   if (!incomingState || !cookieNonce) return { valid: false, rememberMe: true };
-  const entry = pendingStates.get(incomingState);
-  if (!entry) return { valid: false, rememberMe: true };
-  pendingStates.delete(incomingState);
-  if (entry.expiresAt <= Date.now()) return { valid: false, rememberMe: entry.rememberMe };
 
-  const expectedBuf = Buffer.from(entry.nonceHash, 'utf8');
-  const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
-  const valid =
-    expectedBuf.length === actualBuf.length &&
-    crypto.timingSafeEqual(expectedBuf, actualBuf);
-  return { valid, rememberMe: entry.rememberMe };
+  try {
+    const parts = incomingState.split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      return { valid: false, rememberMe: true };
+    }
+
+    const [encodedPayload, receivedSignature] = parts;
+    const expectedSignature = crypto
+      .createHmac('sha256', getOAuthStateSecret())
+      .update(encodedPayload)
+      .digest('base64url');
+
+    if (!constantTimeEqual(receivedSignature, expectedSignature)) {
+      return { valid: false, rememberMe: true };
+    }
+
+    const payload = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8'),
+    ) as Partial<OAuthStatePayload>;
+
+    if (
+      payload.version !== 1 ||
+      typeof payload.nonceHash !== 'string' ||
+      typeof payload.expiresAt !== 'number' ||
+      !Number.isFinite(payload.expiresAt) ||
+      payload.expiresAt <= Date.now() ||
+      typeof payload.rememberMe !== 'boolean'
+    ) {
+      return { valid: false, rememberMe: true };
+    }
+
+    const validNonce = constantTimeEqual(payload.nonceHash, sha256Hex(cookieNonce));
+    return { valid: validNonce, rememberMe: payload.rememberMe };
+  } catch {
+    return { valid: false, rememberMe: true };
+  }
 }
 
 export function hashPassword(password: string): string {

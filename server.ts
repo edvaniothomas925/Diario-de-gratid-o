@@ -6,7 +6,6 @@ import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import cookieParser from 'cookie-parser';
 import {
-  ADMIN_EMAIL,
   ensureSchema,
   mapUserProfile,
   type DbUserRow,
@@ -43,6 +42,17 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env['PORT'] || 3000);
 const HOST = '0.0.0.0';
+
+const ADMIN_EMAILS = new Set(
+  (process.env['ADMIN_EMAILS'] || process.env['ADMIN_EMAIL'] || '')
+    .split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean),
+);
+
+function isAdminEmail(email: string | null | undefined): boolean {
+  return Boolean(email && ADMIN_EMAILS.has(email.trim().toLowerCase()));
+}
 
 const GOOGLE_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -166,7 +176,7 @@ async function requireAuth(req: AuthRequest, res: Response, next: NextFunction):
 }
 
 function requireAdmin(req: AuthRequest, res: Response, next: NextFunction): void {
-  if (!req.user || (req.user.role !== 'admin' && req.user.email !== ADMIN_EMAIL)) {
+  if (!req.user || (req.user.role !== 'admin' && !isAdminEmail(req.user.email))) {
     res.status(403).json({ error: 'Acesso restrito a administradores.' });
     return;
   }
@@ -233,8 +243,9 @@ function extractJsonText(raw: string): string {
   return candidate;
 }
 
-async function startServer() {
-  const app = express();
+const app = express();
+
+async function configureApp() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
@@ -272,7 +283,7 @@ async function startServer() {
     res.json({ url: `${GOOGLE_AUTHORIZE_URL}?${params.toString()}` });
   });
 
-  app.get(['/auth/callback', '/auth/callback/'], async (req: Request, res: Response) => {
+  app.get(['/auth/callback', '/auth/callback/', '/api/auth/callback', '/api/auth/callback/'], async (req: Request, res: Response) => {
     const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
     const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
     const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
@@ -349,7 +360,7 @@ async function startServer() {
       const sql = await ensureSchema();
       const email = profile.email.toLowerCase().trim();
       const displayName = (profile.name || email.split('@')[0] || 'Usuário').slice(0, 100);
-      const role = email === ADMIN_EMAIL ? 'admin' : 'user';
+      const role = isAdminEmail(email) ? 'admin' : 'user';
       const now = Date.now();
 
       const existing = (await sql`
@@ -359,7 +370,7 @@ async function startServer() {
       let userId: string;
       if (existing[0]) {
         userId = existing[0].id;
-        const resolvedRole = email === ADMIN_EMAIL ? 'admin' : existing[0].role;
+        const resolvedRole = isAdminEmail(email) ? 'admin' : existing[0].role;
         await sql`
           UPDATE users
           SET display_name = COALESCE(NULLIF(display_name, ''), ${displayName}),
@@ -418,7 +429,7 @@ async function startServer() {
 
       const userId = crypto.randomUUID();
       const passwordHash = hashPassword(password);
-      const role = email === ADMIN_EMAIL ? 'admin' : 'user';
+      const role = isAdminEmail(email) ? 'admin' : 'user';
       const now = Date.now();
 
       const inserted = (await sql`
@@ -464,7 +475,7 @@ async function startServer() {
         return;
       }
 
-      if (email === ADMIN_EMAIL && user.role !== 'admin') {
+      if (isAdminEmail(email) && user.role !== 'admin') {
         await sql`UPDATE users SET role = 'admin' WHERE id = ${user.id}`;
         user.role = 'admin';
       }
@@ -697,7 +708,7 @@ async function startServer() {
       const sql = await ensureSchema();
       const includeInactive = req.query['all'] === '1';
       const user = includeInactive ? await getAuthenticatedUser(req) : null;
-      const isAdmin = Boolean(user && (user.role === 'admin' || user.email === ADMIN_EMAIL));
+      const isAdmin = Boolean(user && (user.role === 'admin' || isAdminEmail(user.email)));
 
       const rows = (isAdmin
         ? await sql`SELECT id, title, description, points, category, active, timestamp FROM missions ORDER BY points DESC`
@@ -778,7 +789,7 @@ async function startServer() {
       const sql = await ensureSchema();
       const includeInactive = req.query['all'] === '1';
       const user = includeInactive ? await getAuthenticatedUser(req) : null;
-      const isAdmin = Boolean(user && (user.role === 'admin' || user.email === ADMIN_EMAIL));
+      const isAdmin = Boolean(user && (user.role === 'admin' || isAdminEmail(user.email)));
 
       const rows = (isAdmin
         ? await sql`SELECT id, title, description, time, difficulty, active, timestamp FROM practical_exercises ORDER BY timestamp DESC`
@@ -1467,13 +1478,13 @@ async function startServer() {
   });
 
   // --- Vite Middleware (Dev) or Static Assets (Prod) ---
-  if (process.env['NODE_ENV'] === 'production') {
+  if (!process.env['VERCEL'] && process.env['NODE_ENV'] === 'production') {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
     app.get(/.*/, (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
-  } else {
+  } else if (!process.env['VERCEL']) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -1487,13 +1498,22 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, HOST, () => {
-    console.log(`Server running at http://${HOST}:${PORT}`);
-    scheduleAutopilot();
-  });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+// Vercel imports this app from api/[...path].ts. The promise ensures all
+// middleware and routes are registered before a request is dispatched.
+export const appReady = configureApp();
+export { app };
+
+// Keep the same Express server for local development and traditional hosting.
+if (!process.env['VERCEL']) {
+  appReady.then(() => {
+    app.listen(PORT, HOST, () => {
+      console.log(`Server running at http://${HOST}:${PORT}`);
+      scheduleAutopilot();
+    });
+  }).catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

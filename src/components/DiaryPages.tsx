@@ -350,17 +350,29 @@ export const LoginPage = ({
   const handleGoogleAuth = async () => {
     setError(null);
     setCookieBlockedHint(false);
+
+    // Open synchronously during the click; browsers may block popups opened
+    // only after an awaited network request.
+    const popup = window.open('about:blank', 'oauth_popup', 'width=600,height=700');
+    if (!popup) {
+      setGoogleLoading(false);
+      setError('Permita pop-ups para continuar com o Google.');
+      return;
+    }
+
+    popupRef.current = popup;
     setGoogleLoading(true);
+
     try {
-      const { url } = await apiFetch<{ url: string }>(`/api/auth/google/url?remember=${rememberMe ? '1' : '0'}`);
-      const popup = window.open(url, 'oauth_popup', 'width=600,height=700');
-      if (!popup) {
-        setGoogleLoading(false);
-        setError('Permita pop-ups para continuar com o Google.');
-        return;
+      const { url } = await apiFetch<{ url: string }>(
+        `/api/auth/google/url?remember=${rememberMe ? '1' : '0'}`,
+      );
+
+      if (popup.closed) {
+        throw new Error('A janela de autenticação foi fechada antes de iniciar.');
       }
 
-      popupRef.current = popup;
+      popup.location.replace(url);
       stopPolling();
       let tick = 0;
       pollTimerRef.current = window.setInterval(async () => {
@@ -376,13 +388,20 @@ export const LoginPage = ({
               await completeGoogleSignIn(true);
             }
           } catch {
-            // Ignore transient polling errors
+            // Polling is best-effort; the callback also signals through BroadcastChannel.
           }
         }
       }, 500);
     } catch (err: any) {
+      stopPolling();
+      popupRef.current = null;
+      try {
+        if (!popup.closed) popup.close();
+      } catch {
+        // Ignore popup close restrictions.
+      }
       setGoogleLoading(false);
-      setError(err.message || 'Erro ao iniciar login com o Google.');
+      setError(err?.message || 'Erro ao iniciar login com o Google.');
     }
   };
 
