@@ -1,7 +1,5 @@
 import { neon } from '@neondatabase/serverless';
 
-export const ADMIN_EMAIL = 'edvaniothomas925@gmail.com';
-
 const globalStore = globalThis as typeof globalThis & {
   __neonSchemaReadyPromise?: Promise<void>;
 };

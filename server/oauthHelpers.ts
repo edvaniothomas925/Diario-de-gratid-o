@@ -57,7 +57,7 @@ export function getRedirectUri(
     return `${envUrl.replace(/\/+$/, '')}${callbackPath}`;
   }
   if (hostHeader) {
-    const proto = forwardedProto === 'https' || hostHeader.endsWith('.run.app') ? 'https' : 'http';
+    const proto = forwardedProto === 'https' || hostHeader.endsWith('.run.app' || '.vercel.app') ? 'https' : 'http';
     return `${proto}://${hostHeader}${callbackPath}`;
   }
   return `${getAppUrl()}${callbackPath}`;
