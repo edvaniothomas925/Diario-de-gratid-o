@@ -1,35 +1,46 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Space+Grotesk:wght@300..700&family=Caveat:wght@400..700&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #F8FAFC;
+  --bg: #FAF9F6;
   --card: #FFFFFF;
-  --text: #0F172A;
-  --text-muted: #64748B;
-  --border: #E2E8F0;
-  --shadow-card: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+  --surface-subtle: #F2F0EC;
+  --text: #16181D;
+  --text-muted: #5C6370;
+  --border: #E5E2DC;
+  --primary: #1E564B;
+  --secondary: #1E564B;
+  --warm: #9A5B13;
+  --accent: #B91C1C;
+  --shadow-card: 0 1px 3px rgba(22, 24, 29, 0.04);
 }
 
 .dark {
-  --bg: #0B1120;
-  --card: #1E293B;
-  --text: #F1F5F9;
-  --text-muted: #94A3B8;
-  --border: #334155;
-  --shadow-card: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+  --bg: #0E1013;
+  --card: #16191E;
+  --surface-subtle: #1D2128;
+  --text: #F2F4F7;
+  --text-muted: #9BA3B0;
+  --border: #272B33;
+  --primary: #3D9987;
+  --secondary: #3D9987;
+  --warm: #D99B26;
+  --accent: #EF4444;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Playfair Display", serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Fraunces", Georgia, serif;
   --font-mono: "JetBrains Mono", monospace;
-  --font-handwriting: "Caveat", cursive;
-  --font-tech: "Space Grotesk", sans-serif;
-  --color-primary: #FF9F1C;
-  --color-secondary: #2EC4B6;
-  --color-accent: #FF4D6D;
+  --color-primary: var(--primary);
+  --color-secondary: var(--secondary);
+  --color-warm: var(--warm);
+  --color-accent: var(--accent);
   --color-bg: var(--bg);
   --color-card: var(--card);
+  --color-surface: var(--surface-subtle);
   --color-text: var(--text);
   --color-text-muted: var(--text-muted);
   --color-border-theme: var(--border);
@@ -41,27 +52,46 @@
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
   }
-  
+
   body {
-    @apply antialiased bg-bg text-text;
-    font-family: 'Helvetica Neue', Arial, sans-serif;
+    @apply antialiased bg-bg text-text font-sans;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
   }
 }
 
-/* PWA specific styles to make it feel like an app */
+.dark body {
+  letter-spacing: 0.005em;
+}
+
+/* TipTap Placeholder styling */
+.tiptap p.is-editor-empty:first-child::before {
+  color: var(--text-muted);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+/* PWA specific spacing */
 @media (display-mode: standalone) {
   nav {
     padding-top: env(safe-area-inset-top);
   }
-  
+
   footer {
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
 
-/* Custom scrollbar */
+/* Subtle scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -69,9 +99,5 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  @apply bg-slate-700 rounded-full hover:bg-slate-600 transition-colors;
-}
-
-.entry-textarea {
-  font-family: 'Georgia', serif;
+  @apply bg-stone-300 dark:bg-stone-700 rounded-full hover:bg-stone-400 dark:hover:bg-stone-600 transition-colors;
 }
