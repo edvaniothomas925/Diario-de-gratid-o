@@ -1,4 +1,4 @@
-import { app, appReady } from '../server';
+import { app, appReady } from '../server.ts';
 
 // All /api/* requests are forwarded to the Express routes. appReady ensures
 // middleware and route registration finish before the request is dispatched.
